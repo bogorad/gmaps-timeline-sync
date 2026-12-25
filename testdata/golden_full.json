@@ -1,0 +1,940 @@
+{
+ "semanticSegments": [
+  {
+   "startTime": "2025-01-05T07:00:00+01:00",
+   "endTime": "2025-01-05T09:00:00+01:00",
+   "startTimeTimezoneUtcOffsetMinutes": 60,
+   "endTimeTimezoneUtcOffsetMinutes": 60,
+   "visit": {
+    "probability": 0.8123,
+    "topCandidate": {
+     "placeLocation": {
+      "latLng": "12.3456789°, 23.4567890°",
+      "town": "Exampletown",
+      "country": "Exampleland",
+      "postalCode": "90210"
+     },
+     "semanticTypeCode": 1,
+     "semanticType": "HOME",
+     "probability": 0.7251,
+     "placeId": "ChIJAQAAAAAAACARAQAAAAAAABA",
+     "placeUrl": "https://www.google.com/maps/place/?q=place_id:ChIJAQAAAAAAACARAQAAAAAAABA",
+     "featureId": "0x2000000000000001:0x1000000000000001",
+     "placeName": "Home",
+     "placeAddress": "1 Sample Road, 90210 Exampletown, Exampleland",
+     "placeCategory": "House"
+    }
+   }
+  },
+  {
+   "startTime": "2025-01-05T09:00:00+01:00",
+   "endTime": "2025-01-05T13:00:00+02:00",
+   "startTimeTimezoneUtcOffsetMinutes": 60,
+   "endTimeTimezoneUtcOffsetMinutes": 120,
+   "activity": {
+    "start": {
+     "latLng": "12.3456789°, 23.4567890°"
+    },
+    "end": {
+     "latLng": "12.3461110°, 23.4569124°"
+    },
+    "distanceMeters": 245678.91,
+    "topCandidate": {
+     "type": "in passenger vehicle",
+     "typeCode": 29,
+     "probability": 0.66
+    },
+    "from": {
+     "name": "Home",
+     "town": "Exampletown",
+     "latLng": "12.3456789°, 23.4567890°",
+     "semanticType": "HOME"
+    },
+    "to": {
+     "name": "Hotel Sample",
+     "town": "Springfield",
+     "latLng": "12.3456794°, 23.4567895°",
+     "semanticType": "UNKNOWN"
+    },
+    "description": "3 h · car · 245.7 km · Home → Hotel Sample"
+   }
+  },
+  {
+   "startTime": "2025-01-05T09:00:00+01:00",
+   "endTime": "2025-01-07T07:00:00-05:00",
+   "startTimeTimezoneUtcOffsetMinutes": 60,
+   "endTimeTimezoneUtcOffsetMinutes": -300,
+   "trip": {
+    "name": "trip-week",
+    "startDate": "2025-01-05",
+    "endDate": "2025-01-07",
+    "durationDays": 3,
+    "destination": "Springfield, Demoland",
+    "description": "Jan 5–7, 2025 · 3 days · Springfield, Demoland · 719 km (mostly code_42) · 5 stops: Hotel Sample, Night Cafe, Sample Museum",
+    "stats": {
+     "stops": 5,
+     "distanceKm": 719.2,
+     "kmByMode": {
+      "code_42": 400.0,
+      "in passenger vehicle": 245.7,
+      "flying": 60.0,
+      "running": 12.0,
+      "walking": 1.5,
+      "unknown": 0.0
+     },
+     "trackPoints": 9
+    },
+    "topPlaces": [
+     {
+      "name": "Hotel Sample",
+      "town": "Springfield",
+      "visits": 1,
+      "hours": 22.0
+     },
+     {
+      "name": "Night Cafe",
+      "town": "Testford",
+      "visits": 1,
+      "hours": 11.0
+     },
+     {
+      "name": "Sample Museum",
+      "town": "Riverton",
+      "visits": 1,
+      "hours": 3.5
+     }
+    ]
+   }
+  },
+  {
+   "startTime": "2025-01-05T09:00:01.123+01:00",
+   "endTime": "2025-01-05T11:00:00+01:00",
+   "startTimeTimezoneUtcOffsetMinutes": 60,
+   "endTimeTimezoneUtcOffsetMinutes": 60,
+   "timelinePath": [
+    {
+     "point": "12.3456789°, 23.4567890°",
+     "durationMinutesOffsetFromStartTime": "0"
+    },
+    {
+     "point": "12.3457789°, 23.4566890°",
+     "durationMinutesOffsetFromStartTime": "45"
+    },
+    {
+     "point": "12.3458789°, 23.4565890°",
+     "durationMinutesOffsetFromStartTime": "119"
+    },
+    {
+     "point": "12.3459789°, 23.4564890°"
+    }
+   ]
+  },
+  {
+   "startTime": "2025-01-05T13:00:00.250+02:00",
+   "endTime": "2025-01-06T11:00:00+02:00",
+   "startTimeTimezoneUtcOffsetMinutes": 120,
+   "endTimeTimezoneUtcOffsetMinutes": 120,
+   "finalizationStatus": 2,
+   "displayMode": 1,
+   "source": 3,
+   "visit": {
+    "probability": 0.8123,
+    "isConfirmed": true,
+    "topCandidate": {
+     "placeLocation": {
+      "latLng": "12.3456794°, 23.4567895°",
+      "town": "Springfield",
+      "country": "Demoland",
+      "postalCode": "54321"
+     },
+     "semanticTypeCode": 0,
+     "semanticType": "UNKNOWN",
+     "placeTypeCode": 4242,
+     "probability": 0.7251,
+     "placeId": "ChIJAgAAAAAAACARAgAAAAAAABA",
+     "placeUrl": "https://www.google.com/maps/place/?q=place_id:ChIJAgAAAAAAACARAgAAAAAAABA",
+     "featureId": "0x2000000000000002:0x1000000000000002",
+     "placeName": "Hotel Sample",
+     "placeAddress": "2 Demo Street, Springfield 54321, Demoland",
+     "placeCategory": "Hotel"
+    }
+   }
+  },
+  {
+   "startTime": "2025-01-06T11:00:00+02:00",
+   "endTime": "2025-01-06T11:30:00+02:00",
+   "startTimeTimezoneUtcOffsetMinutes": 120,
+   "endTimeTimezoneUtcOffsetMinutes": 120,
+   "activity": {
+    "start": {
+     "latLng": "12.3456798°, 23.4567899°"
+    },
+    "end": {
+     "latLng": "12.3461119°, 23.4569133°"
+    },
+    "distanceMeters": 1500.25,
+    "topCandidate": {
+     "type": "walking",
+     "typeCode": 2,
+     "probability": 0.66
+    },
+    "from": {
+     "name": "Hotel Sample",
+     "town": "Springfield",
+     "latLng": "12.3456794°, 23.4567895°",
+     "semanticType": "UNKNOWN"
+    },
+    "to": {
+     "name": "Sample Museum",
+     "town": "Riverton",
+     "latLng": "12.3456800°, 23.4567901°",
+     "semanticType": "CODE_7"
+    },
+    "description": "30 min · on foot · 1.5 km · Hotel Sample → Sample Museum"
+   }
+  },
+  {
+   "startTime": "2025-01-06T11:00:01+02:00",
+   "endTime": "2025-01-06T13:00:00+02:00",
+   "startTimeTimezoneUtcOffsetMinutes": 120,
+   "endTimeTimezoneUtcOffsetMinutes": 120,
+   "timelinePath": [
+    {
+     "point": "12.3456798°, 23.4567899°",
+     "durationMinutesOffsetFromStartTime": "0"
+    },
+    {
+     "point": "12.3457798°, 23.4566899°",
+     "durationMinutesOffsetFromStartTime": "10"
+    },
+    {
+     "point": "12.3458798°, 23.4565899°",
+     "durationMinutesOffsetFromStartTime": "200"
+    }
+   ]
+  },
+  {
+   "startTime": "2025-01-06T11:30:00+02:00",
+   "endTime": "2025-01-06T15:00:00+02:00",
+   "startTimeTimezoneUtcOffsetMinutes": 120,
+   "endTimeTimezoneUtcOffsetMinutes": 120,
+   "visit": {
+    "probability": 0.8123,
+    "topCandidate": {
+     "placeLocation": {
+      "latLng": "12.3456800°, 23.4567901°",
+      "town": "Riverton",
+      "country": "Demoland",
+      "postalCode": "90211"
+     },
+     "semanticTypeCode": 7,
+     "semanticType": "CODE_7",
+     "probability": 0.7251,
+     "placeId": "ChIJAwAAAAAAACARAwAAAAAAABA",
+     "placeUrl": "https://www.google.com/maps/place/?q=place_id:ChIJAwAAAAAAACARAwAAAAAAABA",
+     "featureId": "0x2000000000000003:0x1000000000000003",
+     "placeName": "Sample Museum",
+     "placeAddress": "3 Demo Avenue, Riverton, CA 90211, Demoland",
+     "placeCategory": "Museum"
+    }
+   }
+  },
+  {
+   "startTime": "2025-01-06T15:00:00+02:00",
+   "endTime": "2025-01-06T10:00:00-05:00",
+   "startTimeTimezoneUtcOffsetMinutes": 120,
+   "endTimeTimezoneUtcOffsetMinutes": -300,
+   "activity": {
+    "start": {
+     "latLng": "12.3456809°, 23.4567910°"
+    },
+    "end": {
+     "latLng": "12.3461130°, 23.4569144°"
+    },
+    "distanceMeters": 60000.0,
+    "topCandidate": {
+     "type": "flying",
+     "typeCode": 5,
+     "probability": 0.66
+    },
+    "from": {
+     "name": "Sample Museum",
+     "town": "Riverton",
+     "latLng": "12.3456800°, 23.4567901°",
+     "semanticType": "CODE_7"
+    },
+    "to": {
+     "name": "Night Cafe",
+     "town": "Testford",
+     "latLng": "-12.3456789°, -23.4567890°",
+     "semanticType": "INFERRED"
+    },
+    "description": "2 h · air · 60.0 km · Sample Museum → Night Cafe"
+   }
+  },
+  {
+   "startTime": "2025-01-06T10:00:00-05:00",
+   "endTime": "2025-01-06T21:00:00-05:00",
+   "startTimeTimezoneUtcOffsetMinutes": -300,
+   "endTimeTimezoneUtcOffsetMinutes": -300,
+   "visit": {
+    "probability": 0.8123,
+    "topCandidate": {
+     "placeLocation": {
+      "latLng": "-12.3456789°, -23.4567890°",
+      "town": "Testford",
+      "country": "Testland",
+      "postalCode": "NW1 6XE"
+     },
+     "semanticTypeCode": 4,
+     "semanticType": "INFERRED",
+     "probability": 0.7251,
+     "placeId": "ChIJBAAAAAAAACARBAAAAAAAABA",
+     "placeUrl": "https://www.google.com/maps/place/?q=place_id:ChIJBAAAAAAAACARBAAAAAAAABA",
+     "featureId": "0x2000000000000004:0x1000000000000004",
+     "placeName": "Night Cafe",
+     "placeAddress": "4 Test Lane, London NW1 6XE, Testland",
+     "placeCategory": "Cafe"
+    }
+   }
+  },
+  {
+   "startTime": "2025-01-06T10:00:01-05:00",
+   "endTime": "2025-01-06T12:00:00-05:00",
+   "startTimeTimezoneUtcOffsetMinutes": -300,
+   "endTimeTimezoneUtcOffsetMinutes": -300,
+   "timelinePath": [
+    {
+     "point": "-12.3456789°, -23.4567890°",
+     "durationMinutesOffsetFromStartTime": "5"
+    },
+    {
+     "point": "-12.3455789°, -23.4568890°",
+     "durationMinutesOffsetFromStartTime": "6"
+    }
+   ]
+  },
+  {
+   "startTime": "2025-01-06T21:00:00-05:00",
+   "endTime": "2025-01-06T21:10:00-05:00",
+   "startTimeTimezoneUtcOffsetMinutes": -300,
+   "endTimeTimezoneUtcOffsetMinutes": -300,
+   "activity": {
+    "start": {
+     "latLng": "-12.3456789°, -23.4567890°"
+    },
+    "end": {
+     "latLng": "-12.3452468°, -23.4566656°"
+    },
+    "distanceMeters": 400000.0,
+    "topCandidate": {
+     "type": "code_42",
+     "typeCode": 42,
+     "probability": 0.66
+    },
+    "from": {
+     "name": "Night Cafe",
+     "town": "Testford",
+     "latLng": "-12.3456789°, -23.4567890°",
+     "semanticType": "INFERRED"
+    },
+    "to": {
+     "latLng": "-12.3456789°, -23.4567890°",
+     "semanticType": "UNKNOWN"
+    },
+    "description": "10 min · code_42 · 400.0 km · Night Cafe → ?"
+   }
+  },
+  {
+   "startTime": "2025-01-06T21:10:00-05:00",
+   "endTime": "2025-01-06T22:00:00-05:00",
+   "startTimeTimezoneUtcOffsetMinutes": -300,
+   "endTimeTimezoneUtcOffsetMinutes": -300,
+   "activity": {
+    "start": {
+     "latLng": "-12.3456789°, -23.4567890°"
+    },
+    "end": {
+     "latLng": "-12.3452468°, -23.4566656°"
+    },
+    "from": {
+     "name": "Night Cafe",
+     "town": "Testford",
+     "latLng": "-12.3456789°, -23.4567890°",
+     "semanticType": "INFERRED"
+    },
+    "to": {
+     "latLng": "-12.3456789°, -23.4567890°",
+     "semanticType": "UNKNOWN"
+    },
+    "description": "50 min · unknown · 0.0 km · Night Cafe → ?"
+   }
+  },
+  {
+   "startTime": "2025-01-06T22:00:00-05:00",
+   "endTime": "2025-01-06T22:20:00-05:00",
+   "startTimeTimezoneUtcOffsetMinutes": -300,
+   "endTimeTimezoneUtcOffsetMinutes": -300,
+   "activity": {
+    "distanceMeters": 12000.0,
+    "topCandidate": {
+     "type": "running",
+     "typeCode": 6,
+     "probability": 0.66
+    },
+    "from": {
+     "name": "Night Cafe",
+     "town": "Testford",
+     "latLng": "-12.3456789°, -23.4567890°",
+     "semanticType": "INFERRED"
+    },
+    "to": {
+     "latLng": "-12.3456789°, -23.4567890°",
+     "semanticType": "UNKNOWN"
+    },
+    "description": "20 min · running · 12.0 km · Night Cafe → ?"
+   }
+  },
+  {
+   "startTime": "2025-01-06T23:00:00-05:00",
+   "endTime": "2025-01-07T00:00:00-05:00",
+   "startTimeTimezoneUtcOffsetMinutes": -300,
+   "endTimeTimezoneUtcOffsetMinutes": -300,
+   "visit": {
+    "probability": 0.8123,
+    "topCandidate": {
+     "placeLocation": {
+      "latLng": "-12.3456789°, -23.4567890°"
+     },
+     "semanticTypeCode": 0,
+     "semanticType": "UNKNOWN",
+     "probability": 0.7251
+    }
+   }
+  },
+  {
+   "startTime": "2025-01-07T00:00:00-05:00",
+   "endTime": "2025-01-07T01:00:00-05:00",
+   "startTimeTimezoneUtcOffsetMinutes": -300,
+   "endTimeTimezoneUtcOffsetMinutes": -300,
+   "visit": {
+    "probability": 0.8123,
+    "topCandidate": {
+     "placeLocation": {
+      "latLng": "-12.3456789°, -23.4567890°"
+     },
+     "semanticTypeCode": 0,
+     "semanticType": "UNKNOWN",
+     "probability": 0.7251,
+     "placeId": "ChIJBQAAAAAAACARBQAAAAAAABA",
+     "placeUrl": "https://www.google.com/maps/place/?q=place_id:ChIJBQAAAAAAACARBQAAAAAAABA",
+     "featureId": "0x2000000000000005:0x1000000000000005"
+    }
+   }
+  },
+  {
+   "startTime": "2025-02-27T08:00:00+01:00",
+   "endTime": "2025-03-02T11:00:00+01:00",
+   "startTimeTimezoneUtcOffsetMinutes": 60,
+   "endTimeTimezoneUtcOffsetMinutes": 60,
+   "trip": {
+    "name": "trip-months",
+    "startDate": "2025-02-27",
+    "endDate": "2025-03-02",
+    "durationDays": 4,
+    "destination": "Sapporo, Nihonia",
+    "description": "Feb 27 – Mar 2, 2025 · 4 days · Sapporo, Nihonia · 15 km (mostly by bike) · 1 stops: Example Office",
+    "stats": {
+     "stops": 1,
+     "distanceKm": 15.0,
+     "kmByMode": {
+      "cycling": 15.0
+     },
+     "trackPoints": 0
+    },
+    "topPlaces": [
+     {
+      "name": "Example Office",
+      "town": "Sapporo",
+      "visits": 1,
+      "hours": 72.0
+     }
+    ]
+   }
+  },
+  {
+   "startTime": "2025-02-27T09:00:00+01:00",
+   "endTime": "2025-02-27T10:00:00+01:00",
+   "startTimeTimezoneUtcOffsetMinutes": 60,
+   "endTimeTimezoneUtcOffsetMinutes": 60,
+   "activity": {
+    "start": {
+     "latLng": "12.3456789°, 23.4567890°"
+    },
+    "end": {
+     "latLng": "12.3461110°, 23.4569124°"
+    },
+    "distanceMeters": 15000.0,
+    "topCandidate": {
+     "type": "cycling",
+     "typeCode": 11,
+     "probability": 0.66
+    },
+    "from": {
+     "latLng": "-12.3456789°, -23.4567890°",
+     "semanticType": "UNKNOWN"
+    },
+    "to": {
+     "name": "Example Office",
+     "town": "Sapporo",
+     "latLng": "12.3456819°, 23.4567920°",
+     "semanticType": "WORK"
+    },
+    "description": "1 h · by bike · 15.0 km · ? → Example Office"
+   }
+  },
+  {
+   "startTime": "2025-02-27T10:00:00+01:00",
+   "endTime": "2025-03-02T10:00:00+01:00",
+   "startTimeTimezoneUtcOffsetMinutes": 60,
+   "endTimeTimezoneUtcOffsetMinutes": 60,
+   "visit": {
+    "probability": 0.8123,
+    "topCandidate": {
+     "placeLocation": {
+      "latLng": "12.3456819°, 23.4567920°",
+      "town": "Sapporo",
+      "country": "Nihonia",
+      "postalCode": "100-0001"
+     },
+     "semanticTypeCode": 2,
+     "semanticType": "WORK",
+     "probability": 0.7251,
+     "placeId": "ChIJBgAAAAAAACARBgAAAAAAABA",
+     "placeUrl": "https://www.google.com/maps/place/?q=place_id:ChIJBgAAAAAAACARBgAAAAAAABA",
+     "featureId": "0x2000000000000006:0x1000000000000006",
+     "placeName": "Example Office",
+     "placeAddress": "5 Work Way, Sapporo 100-0001, Nihonia",
+     "placeCategory": "Office"
+    }
+   }
+  },
+  {
+   "startTime": "2025-03-02T13:00:00+01:00",
+   "endTime": "2025-03-02T21:00:00+01:00",
+   "startTimeTimezoneUtcOffsetMinutes": 60,
+   "endTimeTimezoneUtcOffsetMinutes": 60,
+   "visit": {
+    "probability": 0.8123,
+    "topCandidate": {
+     "placeLocation": {
+      "latLng": "12.3456789°, 23.4567890°",
+      "town": "Exampletown",
+      "country": "Exampleland",
+      "postalCode": "90210"
+     },
+     "semanticTypeCode": 1,
+     "semanticType": "HOME",
+     "probability": 0.7251,
+     "placeId": "ChIJAQAAAAAAACARAQAAAAAAABA",
+     "placeUrl": "https://www.google.com/maps/place/?q=place_id:ChIJAQAAAAAAACARAQAAAAAAABA",
+     "featureId": "0x2000000000000001:0x1000000000000001",
+     "placeName": "Home",
+     "placeAddress": "1 Sample Road, 90210 Exampletown, Exampleland",
+     "placeCategory": "House"
+    }
+   }
+  },
+  {
+   "startTime": "2025-04-10T08:00:00+01:00",
+   "endTime": "2025-04-10T21:00:00+01:00",
+   "startTimeTimezoneUtcOffsetMinutes": 60,
+   "endTimeTimezoneUtcOffsetMinutes": 60,
+   "trip": {
+    "name": "trip-day",
+    "startDate": "2025-04-10",
+    "endDate": "2025-04-10",
+    "durationDays": 1,
+    "destination": null,
+    "description": "Apr 10, 2025 · 1 day · 0 stops",
+    "stats": {
+     "stops": 0,
+     "distanceKm": 0,
+     "kmByMode": {},
+     "trackPoints": 0
+    },
+    "topPlaces": []
+   }
+  },
+  {
+   "startTime": "2025-12-30T08:00:00+01:00",
+   "endTime": "2026-01-02T11:00:00+01:00",
+   "startTimeTimezoneUtcOffsetMinutes": 60,
+   "endTimeTimezoneUtcOffsetMinutes": 60,
+   "trip": {
+    "name": "trip-years",
+    "startDate": "2025-12-30",
+    "endDate": "2026-01-02",
+    "durationDays": 4,
+    "destination": null,
+    "description": "Dec 30, 2025 – Jan 2, 2026 · 4 days · 0 stops",
+    "stats": {
+     "stops": 0,
+     "distanceKm": 0,
+     "kmByMode": {},
+     "trackPoints": 0
+    },
+    "topPlaces": []
+   }
+  }
+ ],
+ "trips": [
+  {
+   "id": "trip-week",
+   "startTime": "2025-01-05T09:00:00+01:00",
+   "endTime": "2025-01-07T07:00:00-05:00",
+   "startDate": "2025-01-05",
+   "endDate": "2025-01-07",
+   "durationDays": 3,
+   "destination": "Springfield, Demoland",
+   "description": "Jan 5–7, 2025 · 3 days · Springfield, Demoland · 719 km (mostly code_42) · 5 stops: Hotel Sample, Night Cafe, Sample Museum",
+   "stats": {
+    "stops": 5,
+    "distanceKm": 719.2,
+    "kmByMode": {
+     "code_42": 400.0,
+     "in passenger vehicle": 245.7,
+     "flying": 60.0,
+     "running": 12.0,
+     "walking": 1.5,
+     "unknown": 0.0
+    },
+    "trackPoints": 9
+   },
+   "topPlaces": [
+    {
+     "name": "Hotel Sample",
+     "town": "Springfield",
+     "visits": 1,
+     "hours": 22.0
+    },
+    {
+     "name": "Night Cafe",
+     "town": "Testford",
+     "visits": 1,
+     "hours": 11.0
+    },
+    {
+     "name": "Sample Museum",
+     "town": "Riverton",
+     "visits": 1,
+     "hours": 3.5
+    }
+   ],
+   "track": [
+    [
+     12.345679,
+     23.456789,
+     "2025-01-05T09:00:01.123000+01:00"
+    ],
+    [
+     12.345979,
+     23.456489,
+     "2025-01-05T09:00:01.123000+01:00"
+    ],
+    [
+     12.345779,
+     23.456689,
+     "2025-01-05T09:45:01.123000+01:00"
+    ],
+    [
+     12.345879,
+     23.456589,
+     "2025-01-05T10:59:01.123000+01:00"
+    ],
+    [
+     12.34568,
+     23.45679,
+     "2025-01-06T11:00:01+02:00"
+    ],
+    [
+     12.34578,
+     23.45669,
+     "2025-01-06T11:10:01+02:00"
+    ],
+    [
+     12.34588,
+     23.45659,
+     "2025-01-06T14:20:01+02:00"
+    ],
+    [
+     -12.345679,
+     -23.456789,
+     "2025-01-06T10:05:01-05:00"
+    ],
+    [
+     -12.345579,
+     -23.456889,
+     "2025-01-06T10:06:01-05:00"
+    ]
+   ]
+  },
+  {
+   "id": "trip-months",
+   "startTime": "2025-02-27T08:00:00+01:00",
+   "endTime": "2025-03-02T11:00:00+01:00",
+   "startDate": "2025-02-27",
+   "endDate": "2025-03-02",
+   "durationDays": 4,
+   "destination": "Sapporo, Nihonia",
+   "description": "Feb 27 – Mar 2, 2025 · 4 days · Sapporo, Nihonia · 15 km (mostly by bike) · 1 stops: Example Office",
+   "stats": {
+    "stops": 1,
+    "distanceKm": 15.0,
+    "kmByMode": {
+     "cycling": 15.0
+    },
+    "trackPoints": 0
+   },
+   "topPlaces": [
+    {
+     "name": "Example Office",
+     "town": "Sapporo",
+     "visits": 1,
+     "hours": 72.0
+    }
+   ],
+   "track": []
+  },
+  {
+   "id": "trip-day",
+   "startTime": "2025-04-10T08:00:00+01:00",
+   "endTime": "2025-04-10T21:00:00+01:00",
+   "startDate": "2025-04-10",
+   "endDate": "2025-04-10",
+   "durationDays": 1,
+   "destination": null,
+   "description": "Apr 10, 2025 · 1 day · 0 stops",
+   "stats": {
+    "stops": 0,
+    "distanceKm": 0,
+    "kmByMode": {},
+    "trackPoints": 0
+   },
+   "topPlaces": [],
+   "track": []
+  },
+  {
+   "id": "trip-years",
+   "startTime": "2025-12-30T08:00:00+01:00",
+   "endTime": "2026-01-02T11:00:00+01:00",
+   "startDate": "2025-12-30",
+   "endDate": "2026-01-02",
+   "durationDays": 4,
+   "destination": null,
+   "description": "Dec 30, 2025 – Jan 2, 2026 · 4 days · 0 stops",
+   "stats": {
+    "stops": 0,
+    "distanceKm": 0,
+    "kmByMode": {},
+    "trackPoints": 0
+   },
+   "topPlaces": [],
+   "track": []
+  }
+ ],
+ "movements": [
+  {
+   "startTime": "2025-01-05T09:00:00+01:00",
+   "endTime": "2025-01-05T13:00:00+02:00",
+   "mode": "in passenger vehicle",
+   "modeCode": 29,
+   "modeProbability": 0.66,
+   "distanceKm": 245.68,
+   "durationMin": 180,
+   "speedKmh": 81.9,
+   "from": {
+    "name": "Home",
+    "town": "Exampletown",
+    "latLng": "12.3456789°, 23.4567890°",
+    "semanticType": "HOME"
+   },
+   "to": {
+    "name": "Hotel Sample",
+    "town": "Springfield",
+    "latLng": "12.3456794°, 23.4567895°",
+    "semanticType": "UNKNOWN"
+   },
+   "description": "3 h · car · 245.7 km · Home → Hotel Sample",
+   "track": [
+    [
+     12.345679,
+     23.456789,
+     "2025-01-05T09:00:01.123000+01:00"
+    ],
+    [
+     12.345979,
+     23.456489,
+     "2025-01-05T09:00:01.123000+01:00"
+    ],
+    [
+     12.345779,
+     23.456689,
+     "2025-01-05T09:45:01.123000+01:00"
+    ],
+    [
+     12.345879,
+     23.456589,
+     "2025-01-05T10:59:01.123000+01:00"
+    ]
+   ]
+  },
+  {
+   "startTime": "2025-01-06T11:00:00+02:00",
+   "endTime": "2025-01-06T11:30:00+02:00",
+   "mode": "walking",
+   "modeCode": 2,
+   "modeProbability": 0.66,
+   "distanceKm": 1.5,
+   "durationMin": 30,
+   "speedKmh": 3.0,
+   "from": {
+    "name": "Hotel Sample",
+    "town": "Springfield",
+    "latLng": "12.3456794°, 23.4567895°",
+    "semanticType": "UNKNOWN"
+   },
+   "to": {
+    "name": "Sample Museum",
+    "town": "Riverton",
+    "latLng": "12.3456800°, 23.4567901°",
+    "semanticType": "CODE_7"
+   },
+   "description": "30 min · on foot · 1.5 km · Hotel Sample → Sample Museum",
+   "track": [
+    [
+     12.34568,
+     23.45679,
+     "2025-01-06T11:00:01+02:00"
+    ],
+    [
+     12.34578,
+     23.45669,
+     "2025-01-06T11:10:01+02:00"
+    ]
+   ]
+  },
+  {
+   "startTime": "2025-01-06T15:00:00+02:00",
+   "endTime": "2025-01-06T10:00:00-05:00",
+   "mode": "flying",
+   "modeCode": 5,
+   "modeProbability": 0.66,
+   "distanceKm": 60.0,
+   "durationMin": 120,
+   "speedKmh": 30.0,
+   "from": {
+    "name": "Sample Museum",
+    "town": "Riverton",
+    "latLng": "12.3456800°, 23.4567901°",
+    "semanticType": "CODE_7"
+   },
+   "to": {
+    "name": "Night Cafe",
+    "town": "Testford",
+    "latLng": "-12.3456789°, -23.4567890°",
+    "semanticType": "INFERRED"
+   },
+   "description": "2 h · air · 60.0 km · Sample Museum → Night Cafe",
+   "track": []
+  },
+  {
+   "startTime": "2025-01-06T21:00:00-05:00",
+   "endTime": "2025-01-06T21:10:00-05:00",
+   "mode": "code_42",
+   "modeCode": 42,
+   "modeProbability": 0.66,
+   "distanceKm": 400.0,
+   "durationMin": 10,
+   "speedKmh": 2400.0,
+   "from": {
+    "name": "Night Cafe",
+    "town": "Testford",
+    "latLng": "-12.3456789°, -23.4567890°",
+    "semanticType": "INFERRED"
+   },
+   "to": {
+    "latLng": "-12.3456789°, -23.4567890°",
+    "semanticType": "UNKNOWN"
+   },
+   "description": "10 min · code_42 · 400.0 km · Night Cafe → ?",
+   "track": []
+  },
+  {
+   "startTime": "2025-01-06T21:10:00-05:00",
+   "endTime": "2025-01-06T22:00:00-05:00",
+   "mode": "unknown",
+   "modeCode": null,
+   "modeProbability": null,
+   "distanceKm": 0.0,
+   "durationMin": 50,
+   "speedKmh": 0.0,
+   "from": {
+    "name": "Night Cafe",
+    "town": "Testford",
+    "latLng": "-12.3456789°, -23.4567890°",
+    "semanticType": "INFERRED"
+   },
+   "to": {
+    "latLng": "-12.3456789°, -23.4567890°",
+    "semanticType": "UNKNOWN"
+   },
+   "description": "50 min · unknown · 0.0 km · Night Cafe → ?",
+   "track": []
+  },
+  {
+   "startTime": "2025-01-06T22:00:00-05:00",
+   "endTime": "2025-01-06T22:20:00-05:00",
+   "mode": "running",
+   "modeCode": 6,
+   "modeProbability": 0.66,
+   "distanceKm": 12.0,
+   "durationMin": 20,
+   "speedKmh": 36.0,
+   "from": {
+    "name": "Night Cafe",
+    "town": "Testford",
+    "latLng": "-12.3456789°, -23.4567890°",
+    "semanticType": "INFERRED"
+   },
+   "to": {
+    "latLng": "-12.3456789°, -23.4567890°",
+    "semanticType": "UNKNOWN"
+   },
+   "description": "20 min · running · 12.0 km · Night Cafe → ?",
+   "track": []
+  },
+  {
+   "startTime": "2025-02-27T09:00:00+01:00",
+   "endTime": "2025-02-27T10:00:00+01:00",
+   "mode": "cycling",
+   "modeCode": 11,
+   "modeProbability": 0.66,
+   "distanceKm": 15.0,
+   "durationMin": 60,
+   "speedKmh": 15.0,
+   "from": {
+    "latLng": "-12.3456789°, -23.4567890°",
+    "semanticType": "UNKNOWN"
+   },
+   "to": {
+    "name": "Example Office",
+    "town": "Sapporo",
+    "latLng": "12.3456819°, 23.4567920°",
+    "semanticType": "WORK"
+   },
+   "description": "1 h · by bike · 15.0 km · ? → Example Office",
+   "track": []
+  }
+ ]
+}

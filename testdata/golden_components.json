@@ -1,0 +1,102 @@
+[
+ {
+  "components": [
+   {
+    "longText": "Riverton",
+    "shortText": "RI",
+    "types": [
+     "locality",
+     "political"
+    ]
+   },
+   {
+    "longText": "Upper Area",
+    "shortText": "UP",
+    "types": [
+     "administrative_area_level_1"
+    ]
+   },
+   {
+    "longText": "Demoland",
+    "shortText": "DE",
+    "types": [
+     "country"
+    ]
+   },
+   {
+    "longText": "54321",
+    "shortText": "54",
+    "types": [
+     "postal_code"
+    ]
+   }
+  ],
+  "parts": {
+   "town": "Riverton",
+   "adminArea": "Upper Area",
+   "country": "Demoland",
+   "countryCode": "DE",
+   "postalCode": "54321"
+  }
+ },
+ {
+  "components": [
+   {
+    "longText": "Posttown",
+    "shortText": "PO",
+    "types": [
+     "postal_town"
+    ]
+   },
+   {
+    "longText": "Riverton",
+    "shortText": "RI",
+    "types": [
+     "locality"
+    ]
+   },
+   {
+    "longText": "Demoland",
+    "shortText": "DE",
+    "types": [
+     "country"
+    ]
+   }
+  ],
+  "parts": {
+   "town": "Posttown",
+   "country": "Demoland",
+   "countryCode": "DE"
+  }
+ },
+ {
+  "components": [
+   {
+    "longText": "Upper Area",
+    "shortText": "UP",
+    "types": [
+     "administrative_area_level_1"
+    ]
+   },
+   {
+    "longText": "Demoland",
+    "shortText": "DE",
+    "types": [
+     "country"
+    ]
+   }
+  ],
+  "parts": {
+   "adminArea": "Upper Area",
+   "country": "Demoland",
+   "countryCode": "DE",
+   "town": "Upper Area"
+  }
+ },
+ {
+  "components": [],
+  "parts": {
+   "town": null
+  }
+ }
+]

@@ -1,0 +1,389 @@
+{
+ "semanticSegments": [
+  {
+   "startTime": "2025-01-05T07:00:00+01:00",
+   "endTime": "2025-01-05T09:00:00+01:00",
+   "startTimeTimezoneUtcOffsetMinutes": 60,
+   "endTimeTimezoneUtcOffsetMinutes": 60,
+   "visit": {
+    "probability": 0.8123,
+    "topCandidate": {
+     "placeLocation": {
+      "latLng": "12.3456789°, 23.4567890°"
+     },
+     "semanticTypeCode": 1,
+     "semanticType": "HOME",
+     "probability": 0.7251,
+     "placeId": "ChIJAQAAAAAAACARAQAAAAAAABA",
+     "placeUrl": "https://www.google.com/maps/place/?q=place_id:ChIJAQAAAAAAACARAQAAAAAAABA",
+     "featureId": "0x2000000000000001:0x1000000000000001"
+    }
+   }
+  },
+  {
+   "startTime": "2025-01-05T09:00:00+01:00",
+   "endTime": "2025-01-05T13:00:00+02:00",
+   "startTimeTimezoneUtcOffsetMinutes": 60,
+   "endTimeTimezoneUtcOffsetMinutes": 120,
+   "activity": {
+    "start": {
+     "latLng": "12.3456789°, 23.4567890°"
+    },
+    "end": {
+     "latLng": "12.3461110°, 23.4569124°"
+    },
+    "distanceMeters": 245678.91,
+    "topCandidate": {
+     "type": "in passenger vehicle",
+     "typeCode": 29,
+     "probability": 0.66
+    }
+   }
+  },
+  {
+   "startTime": "2025-01-05T09:00:00+01:00",
+   "endTime": "2025-01-07T07:00:00-05:00",
+   "startTimeTimezoneUtcOffsetMinutes": 60,
+   "endTimeTimezoneUtcOffsetMinutes": -300,
+   "trip": {
+    "name": "trip-week"
+   }
+  },
+  {
+   "startTime": "2025-01-05T09:00:01.123+01:00",
+   "endTime": "2025-01-05T11:00:00+01:00",
+   "startTimeTimezoneUtcOffsetMinutes": 60,
+   "endTimeTimezoneUtcOffsetMinutes": 60,
+   "timelinePath": [
+    {
+     "point": "12.3456789°, 23.4567890°",
+     "durationMinutesOffsetFromStartTime": "0"
+    },
+    {
+     "point": "12.3457789°, 23.4566890°",
+     "durationMinutesOffsetFromStartTime": "45"
+    },
+    {
+     "point": "12.3458789°, 23.4565890°",
+     "durationMinutesOffsetFromStartTime": "119"
+    },
+    {
+     "point": "12.3459789°, 23.4564890°"
+    }
+   ]
+  },
+  {
+   "startTime": "2025-01-05T13:00:00.250+02:00",
+   "endTime": "2025-01-06T11:00:00+02:00",
+   "startTimeTimezoneUtcOffsetMinutes": 120,
+   "endTimeTimezoneUtcOffsetMinutes": 120,
+   "finalizationStatus": 2,
+   "displayMode": 1,
+   "source": 3,
+   "visit": {
+    "probability": 0.8123,
+    "isConfirmed": true,
+    "topCandidate": {
+     "placeLocation": {
+      "latLng": "12.3456794°, 23.4567895°"
+     },
+     "semanticTypeCode": 0,
+     "semanticType": "UNKNOWN",
+     "placeTypeCode": 4242,
+     "probability": 0.7251,
+     "placeId": "ChIJAgAAAAAAACARAgAAAAAAABA",
+     "placeUrl": "https://www.google.com/maps/place/?q=place_id:ChIJAgAAAAAAACARAgAAAAAAABA",
+     "featureId": "0x2000000000000002:0x1000000000000002"
+    }
+   }
+  },
+  {
+   "startTime": "2025-01-06T11:00:00+02:00",
+   "endTime": "2025-01-06T11:30:00+02:00",
+   "startTimeTimezoneUtcOffsetMinutes": 120,
+   "endTimeTimezoneUtcOffsetMinutes": 120,
+   "activity": {
+    "start": {
+     "latLng": "12.3456798°, 23.4567899°"
+    },
+    "end": {
+     "latLng": "12.3461119°, 23.4569133°"
+    },
+    "distanceMeters": 1500.25,
+    "topCandidate": {
+     "type": "walking",
+     "typeCode": 2,
+     "probability": 0.66
+    }
+   }
+  },
+  {
+   "startTime": "2025-01-06T11:00:01+02:00",
+   "endTime": "2025-01-06T13:00:00+02:00",
+   "startTimeTimezoneUtcOffsetMinutes": 120,
+   "endTimeTimezoneUtcOffsetMinutes": 120,
+   "timelinePath": [
+    {
+     "point": "12.3456798°, 23.4567899°",
+     "durationMinutesOffsetFromStartTime": "0"
+    },
+    {
+     "point": "12.3457798°, 23.4566899°",
+     "durationMinutesOffsetFromStartTime": "10"
+    },
+    {
+     "point": "12.3458798°, 23.4565899°",
+     "durationMinutesOffsetFromStartTime": "200"
+    }
+   ]
+  },
+  {
+   "startTime": "2025-01-06T11:30:00+02:00",
+   "endTime": "2025-01-06T15:00:00+02:00",
+   "startTimeTimezoneUtcOffsetMinutes": 120,
+   "endTimeTimezoneUtcOffsetMinutes": 120,
+   "visit": {
+    "probability": 0.8123,
+    "topCandidate": {
+     "placeLocation": {
+      "latLng": "12.3456800°, 23.4567901°"
+     },
+     "semanticTypeCode": 7,
+     "semanticType": "CODE_7",
+     "probability": 0.7251,
+     "placeId": "ChIJAwAAAAAAACARAwAAAAAAABA",
+     "placeUrl": "https://www.google.com/maps/place/?q=place_id:ChIJAwAAAAAAACARAwAAAAAAABA",
+     "featureId": "0x2000000000000003:0x1000000000000003"
+    }
+   }
+  },
+  {
+   "startTime": "2025-01-06T15:00:00+02:00",
+   "endTime": "2025-01-06T10:00:00-05:00",
+   "startTimeTimezoneUtcOffsetMinutes": 120,
+   "endTimeTimezoneUtcOffsetMinutes": -300,
+   "activity": {
+    "start": {
+     "latLng": "12.3456809°, 23.4567910°"
+    },
+    "end": {
+     "latLng": "12.3461130°, 23.4569144°"
+    },
+    "distanceMeters": 60000.0,
+    "topCandidate": {
+     "type": "flying",
+     "typeCode": 5,
+     "probability": 0.66
+    }
+   }
+  },
+  {
+   "startTime": "2025-01-06T10:00:00-05:00",
+   "endTime": "2025-01-06T21:00:00-05:00",
+   "startTimeTimezoneUtcOffsetMinutes": -300,
+   "endTimeTimezoneUtcOffsetMinutes": -300,
+   "visit": {
+    "probability": 0.8123,
+    "topCandidate": {
+     "placeLocation": {
+      "latLng": "-12.3456789°, -23.4567890°"
+     },
+     "semanticTypeCode": 4,
+     "semanticType": "INFERRED",
+     "probability": 0.7251,
+     "placeId": "ChIJBAAAAAAAACARBAAAAAAAABA",
+     "placeUrl": "https://www.google.com/maps/place/?q=place_id:ChIJBAAAAAAAACARBAAAAAAAABA",
+     "featureId": "0x2000000000000004:0x1000000000000004"
+    }
+   }
+  },
+  {
+   "startTime": "2025-01-06T10:00:01-05:00",
+   "endTime": "2025-01-06T12:00:00-05:00",
+   "startTimeTimezoneUtcOffsetMinutes": -300,
+   "endTimeTimezoneUtcOffsetMinutes": -300,
+   "timelinePath": [
+    {
+     "point": "-12.3456789°, -23.4567890°",
+     "durationMinutesOffsetFromStartTime": "5"
+    },
+    {
+     "point": "-12.3455789°, -23.4568890°",
+     "durationMinutesOffsetFromStartTime": "6"
+    }
+   ]
+  },
+  {
+   "startTime": "2025-01-06T21:00:00-05:00",
+   "endTime": "2025-01-06T21:10:00-05:00",
+   "startTimeTimezoneUtcOffsetMinutes": -300,
+   "endTimeTimezoneUtcOffsetMinutes": -300,
+   "activity": {
+    "start": {
+     "latLng": "-12.3456789°, -23.4567890°"
+    },
+    "end": {
+     "latLng": "-12.3452468°, -23.4566656°"
+    },
+    "distanceMeters": 400000.0,
+    "topCandidate": {
+     "type": "code_42",
+     "typeCode": 42,
+     "probability": 0.66
+    }
+   }
+  },
+  {
+   "startTime": "2025-01-06T21:10:00-05:00",
+   "endTime": "2025-01-06T22:00:00-05:00",
+   "startTimeTimezoneUtcOffsetMinutes": -300,
+   "endTimeTimezoneUtcOffsetMinutes": -300,
+   "activity": {
+    "start": {
+     "latLng": "-12.3456789°, -23.4567890°"
+    },
+    "end": {
+     "latLng": "-12.3452468°, -23.4566656°"
+    }
+   }
+  },
+  {
+   "startTime": "2025-01-06T22:00:00-05:00",
+   "endTime": "2025-01-06T22:20:00-05:00",
+   "startTimeTimezoneUtcOffsetMinutes": -300,
+   "endTimeTimezoneUtcOffsetMinutes": -300,
+   "activity": {
+    "distanceMeters": 12000.0,
+    "topCandidate": {
+     "type": "running",
+     "typeCode": 6,
+     "probability": 0.66
+    }
+   }
+  },
+  {
+   "startTime": "2025-01-06T23:00:00-05:00",
+   "endTime": "2025-01-07T00:00:00-05:00",
+   "startTimeTimezoneUtcOffsetMinutes": -300,
+   "endTimeTimezoneUtcOffsetMinutes": -300,
+   "visit": {
+    "probability": 0.8123,
+    "topCandidate": {
+     "placeLocation": {
+      "latLng": "-12.3456789°, -23.4567890°"
+     },
+     "semanticTypeCode": 0,
+     "semanticType": "UNKNOWN",
+     "probability": 0.7251
+    }
+   }
+  },
+  {
+   "startTime": "2025-01-07T00:00:00-05:00",
+   "endTime": "2025-01-07T01:00:00-05:00",
+   "startTimeTimezoneUtcOffsetMinutes": -300,
+   "endTimeTimezoneUtcOffsetMinutes": -300,
+   "visit": {
+    "probability": 0.8123,
+    "topCandidate": {
+     "placeLocation": {
+      "latLng": "-12.3456789°, -23.4567890°"
+     },
+     "semanticTypeCode": 0,
+     "semanticType": "UNKNOWN",
+     "probability": 0.7251,
+     "placeId": "ChIJBQAAAAAAACARBQAAAAAAABA",
+     "placeUrl": "https://www.google.com/maps/place/?q=place_id:ChIJBQAAAAAAACARBQAAAAAAABA",
+     "featureId": "0x2000000000000005:0x1000000000000005"
+    }
+   }
+  },
+  {
+   "startTime": "2025-02-27T08:00:00+01:00",
+   "endTime": "2025-03-02T11:00:00+01:00",
+   "startTimeTimezoneUtcOffsetMinutes": 60,
+   "endTimeTimezoneUtcOffsetMinutes": 60,
+   "trip": {
+    "name": "trip-months"
+   }
+  },
+  {
+   "startTime": "2025-02-27T09:00:00+01:00",
+   "endTime": "2025-02-27T10:00:00+01:00",
+   "startTimeTimezoneUtcOffsetMinutes": 60,
+   "endTimeTimezoneUtcOffsetMinutes": 60,
+   "activity": {
+    "start": {
+     "latLng": "12.3456789°, 23.4567890°"
+    },
+    "end": {
+     "latLng": "12.3461110°, 23.4569124°"
+    },
+    "distanceMeters": 15000.0,
+    "topCandidate": {
+     "type": "cycling",
+     "typeCode": 11,
+     "probability": 0.66
+    }
+   }
+  },
+  {
+   "startTime": "2025-02-27T10:00:00+01:00",
+   "endTime": "2025-03-02T10:00:00+01:00",
+   "startTimeTimezoneUtcOffsetMinutes": 60,
+   "endTimeTimezoneUtcOffsetMinutes": 60,
+   "visit": {
+    "probability": 0.8123,
+    "topCandidate": {
+     "placeLocation": {
+      "latLng": "12.3456819°, 23.4567920°"
+     },
+     "semanticTypeCode": 2,
+     "semanticType": "WORK",
+     "probability": 0.7251,
+     "placeId": "ChIJBgAAAAAAACARBgAAAAAAABA",
+     "placeUrl": "https://www.google.com/maps/place/?q=place_id:ChIJBgAAAAAAACARBgAAAAAAABA",
+     "featureId": "0x2000000000000006:0x1000000000000006"
+    }
+   }
+  },
+  {
+   "startTime": "2025-03-02T13:00:00+01:00",
+   "endTime": "2025-03-02T21:00:00+01:00",
+   "startTimeTimezoneUtcOffsetMinutes": 60,
+   "endTimeTimezoneUtcOffsetMinutes": 60,
+   "visit": {
+    "probability": 0.8123,
+    "topCandidate": {
+     "placeLocation": {
+      "latLng": "12.3456789°, 23.4567890°"
+     },
+     "semanticTypeCode": 1,
+     "semanticType": "HOME",
+     "probability": 0.7251,
+     "placeId": "ChIJAQAAAAAAACARAQAAAAAAABA",
+     "placeUrl": "https://www.google.com/maps/place/?q=place_id:ChIJAQAAAAAAACARAQAAAAAAABA",
+     "featureId": "0x2000000000000001:0x1000000000000001"
+    }
+   }
+  },
+  {
+   "startTime": "2025-04-10T08:00:00+01:00",
+   "endTime": "2025-04-10T21:00:00+01:00",
+   "startTimeTimezoneUtcOffsetMinutes": 60,
+   "endTimeTimezoneUtcOffsetMinutes": 60,
+   "trip": {
+    "name": "trip-day"
+   }
+  },
+  {
+   "startTime": "2025-12-30T08:00:00+01:00",
+   "endTime": "2026-01-02T11:00:00+01:00",
+   "startTimeTimezoneUtcOffsetMinutes": 60,
+   "endTimeTimezoneUtcOffsetMinutes": 60,
+   "trip": {
+    "name": "trip-years"
+   }
+  }
+ ]
+}

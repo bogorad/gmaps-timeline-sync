@@ -5,3 +5,10 @@
 .beads-credential-key
 .beads/proxieddb/
 *.gate.lock*
+
+# Nix build links
+result
+result-*
+
+# Built by "go build"
+/gmaps-timeline-sync

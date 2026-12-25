@@ -1,0 +1,235 @@
+#!/usr/bin/env node
+// Portions ported from https://github.com/arkenoi/timeline-export
+// resolve_names.js and get_consent_cookie.sh (MIT; see LICENSE.timeline-export).
+//
+// "gmaps-timeline-sync places -method browser" starts this program. It reads
+// feature ids from standard input, one on each line, and adds each final answer
+// to the cache. The caller leaves out the places that have an answer.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { openBrowser, testAddress } from './gmaps-timeline-login';
+
+const MAPS = testAddress('GMAPS_TIMELINE_MAPS_URL', 'https://www.google.com');
+const CONSENT = testAddress('GMAPS_TIMELINE_CONSENT_URL', 'https://consent.google.com');
+const PROBE = `${MAPS}/maps?cid=1`;
+const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36';
+const MAX_FAILURES = 5;
+const USAGE = 'usage: gmaps-timeline-places --cache FILE --consent-file FILE [--delay MS] (--start-browser PATH | --port PORT) < feature-ids';
+
+function fail(message) { throw new Error(message); }
+function sleep(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
+
+export function parseArgs(argv) {
+  const names = { '--cache': 'cache', '--consent-file': 'consentFile', '--delay': 'delay', '--port': 'port', '--start-browser': 'startBrowser' };
+  const options = { delay: 2500, settle: 3000, timeout: 45000 };
+  for (let i = 0; i < argv.length; i += 2) {
+    if (!names[argv[i]] || i + 1 >= argv.length) fail(USAGE);
+    options[names[argv[i]]] = argv[i + 1];
+  }
+  if (!options.cache || !options.consentFile || !(options.startBrowser || options.port)) fail(USAGE);
+  options.delay = Number(options.delay);
+  options.port = Number(options.port || 0);
+  if (!(options.delay >= 0)) fail('--delay must not be negative');
+  return options;
+}
+
+// ---------- consent cookie ----------
+
+// request follows redirects itself, to keep the cookies of each step.
+async function request(url, jar, init = {}) {
+  for (let step = 0; step < 10; step++) {
+    const cookie = [...jar].map(([name, value]) => `${name}=${value}`).join('; ');
+    const response = await fetch(url, { ...init, redirect: 'manual', headers: { 'user-agent': USER_AGENT, ...init.headers, ...(cookie ? { cookie } : {}) } });
+    for (const line of response.headers.getSetCookie()) {
+      const [pair] = line.split(';');
+      const at = pair.indexOf('=');
+      if (at > 0) jar.set(pair.slice(0, at).trim(), pair.slice(at + 1));
+    }
+    const location = response.headers.get('location');
+    if (!location || response.status < 300 || response.status >= 400) return response.text();
+    url = new URL(location, url).href;
+    if (response.status !== 307 && response.status !== 308) init = {};
+  }
+  return fail('the consent page redirects too often');
+}
+
+function hiddenValue(html, name) {
+  return html.match(new RegExp(`name="${name}" value="([^"]*)"`, 'i'))?.[1] || '';
+}
+
+// acquireConsentCookie accepts the anonymous cookie form of Google. No login.
+export async function acquireConsentCookie(file) {
+  const jar = new Map();
+  const html = await request(PROBE, jar);
+  if (!/consent\.google\.com\/save/i.test(html)) {
+    jar.set('SOCS', 'CAI'); // no consent page for this address
+  } else {
+    const escs = hiddenValue(html, 'escs');
+    if (!escs) fail('the consent form changed: it has no escs field');
+    const body = new URLSearchParams({ gl: 'US', m: '0', app: '0', pc: 'm', continue: PROBE, x: '6', bl: hiddenValue(html, 'bl'), hl: 'en', src: '1', cm: '2', escs, set_eom: 'true' });
+    await request(`${CONSENT}/save`, jar, { method: 'POST', body: body.toString(), headers: { 'content-type': 'application/x-www-form-urlencoded' } });
+    if (!jar.has('SOCS')) fail('cannot get a consent cookie');
+  }
+  fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true, mode: 0o700 });
+  const lines = [...jar].map(([name, value]) => `.google.com\tTRUE\t/\tTRUE\t0\t${name}\t${value}`);
+  fs.writeFileSync(file, ['# Netscape HTTP Cookie File', ...lines, ''].join('\n'), { mode: 0o600 });
+}
+
+function readCookies(file) {
+  return fs.readFileSync(file, 'utf8').split('\n').map(line => line.split('\t')).filter(item => item.length === 7 && item[5] && item[6])
+    .map(item => ({ name: item[5], value: item[6], domain: item[0], path: item[2], secure: true }));
+}
+
+// ---------- one place ----------
+
+const READ_PAGE = `(() => {
+  const get = selector => { const e = document.querySelector(selector); return e ? (e.getAttribute('aria-label') || e.textContent || '').trim() : null; };
+  return { url: location.href, title: document.title, text: (document.body?.innerText || '').slice(0, 2000),
+    h1: get('h1'), address: get('button[data-item-id="address"]'), category: get('button[jsaction*="category"]') };
+})()`;
+
+// classify returns { record } for a final answer, { temporary } for a failure
+// that a later run can overcome, or { stop } when no more requests must be made.
+export function classify(featureId, page, status) {
+  const nameless = { name: null, ftidMatch: false, address: null, category: null };
+  const inUrl = page.url.match(/maps\/place\/([^/@]+)/)?.[1];
+  const text = `${page.title}\n${page.text}`.toLowerCase();
+  // The text of a place page can hold any word, for example in a review.
+  if (page.url.includes('/sorry/') || (!inUrl && /unusual traffic|not a robot|captcha/.test(text))) return { stop: 'CAPTCHA' };
+  if (status === 429 || (!inUrl && /too many requests/.test(text))) return { stop: 'throttling' };
+  if (!inUrl && /quota exceeded/.test(text)) return { stop: 'quota' };
+  if (/\/\/consent\./.test(page.url) || /before you continue/i.test(page.title)) return { stop: 'consent page' };
+  if (status === 404) return { record: { ...nameless, error: 'HTTP 404', final: true } };
+  if (status >= 400) return { temporary: `HTTP ${status}` };
+  let name = null;
+  if (inUrl) {
+    try { name = decodeURIComponent(inUrl.replaceAll('+', ' ')).replace(/,\s*$/, '').split(',')[0]; } catch { name = null; }
+  }
+  return {
+    record: {
+      name: name || page.h1 || null,
+      ftidMatch: page.url.toLowerCase().includes(featureId.toLowerCase()),
+      address: page.address ? page.address.replace(/^Address:\s*/i, '') : null,
+      category: page.category || null,
+    },
+  };
+}
+
+function loader(cdp) {
+  const state = { loaded: false, status: 0, frame: '' };
+  cdp.on('Page.loadEventFired', () => { state.loaded = true; });
+  cdp.on('Network.responseReceived', event => {
+    if (event.type === 'Document' && event.frameId === state.frame) state.status = event.response.status;
+  });
+  return async (url, timeout) => {
+    state.loaded = false;
+    state.status = 0;
+    const navigated = await cdp.send('Page.navigate', { url });
+    if (navigated.errorText) return { error: navigated.errorText };
+    state.frame = navigated.frameId;
+    const deadline = Date.now() + timeout;
+    while (!state.loaded && Date.now() < deadline) await sleep(100);
+    return state.loaded ? { status: () => state.status } : { error: 'timeout' };
+  };
+}
+
+async function resolveOne(cdp, load, featureId, options) {
+  const cid = BigInt(featureId.split(':')[1]).toString();
+  try {
+    const result = await load(`${MAPS}/maps?cid=${cid}&hl=en&gl=US`, options.timeout);
+    if (result.error) return { temporary: result.error };
+    let page;
+    // The page changes its address after the load, when the place is known.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await sleep(options.settle);
+      page = (await cdp.send('Runtime.evaluate', { expression: READ_PAGE, returnByValue: true })).result?.value;
+      if (page?.url.includes('/maps/place/')) break;
+    }
+    return page ? classify(featureId, page, result.status()) : { temporary: 'cannot read the page' };
+  } catch (error) {
+    if (cdp.closed) throw error;
+    return { temporary: 'browser error' };
+  }
+}
+
+// ---------- run ----------
+
+function duration(ms) {
+  const minutes = Math.ceil(ms / 60000);
+  return minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+}
+
+function saveCache(file, cache) {
+  const temporary = `${file}.tmp`;
+  fs.writeFileSync(temporary, JSON.stringify(cache, null, 1) + '\n', { mode: 0o600 });
+  fs.renameSync(temporary, file);
+}
+
+export async function resolve(features, options, dependencies = {}) {
+  const log = dependencies.log || (line => process.stderr.write(line + '\n'));
+  const cache = fs.existsSync(options.cache) ? JSON.parse(fs.readFileSync(options.cache, 'utf8')) : {};
+  if (!features.length) return;
+  if (!fs.existsSync(options.consentFile)) await (dependencies.acquireConsent || acquireConsentCookie)(options.consentFile);
+  const session = await (dependencies.openBrowser || openBrowser)({
+    port: options.port, startPath: options.startBrowser, args: ['--headless=new', '--disable-gpu', '--lang=en-US'],
+  });
+  const interrupted = () => { Promise.resolve(session.close()).finally(() => process.exit(1)); };
+  process.once('SIGINT', interrupted);
+  process.once('SIGTERM', interrupted);
+  try {
+    const { cdp } = session;
+    await cdp.send('Page.enable');
+    await cdp.send('Runtime.enable');
+    await cdp.send('Network.enable');
+    for (const cookie of readCookies(options.consentFile)) await cdp.send('Network.setCookie', cookie).catch(() => {});
+    const load = loader(cdp);
+    const started = Date.now();
+    let failures = 0, inARow = 0;
+    for (let index = 0; index < features.length; index++) {
+      let outcome;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        outcome = await resolveOne(cdp, load, features[index], options);
+        if (!outcome.temporary) break;
+        if (attempt === 0) await sleep(options.settle);
+      }
+      if (outcome.stop) {
+        // A consent page means that the cookie is old. Get a new one next time.
+        if (outcome.stop === 'consent page') fs.rmSync(options.consentFile, { force: true });
+        fail(`${outcome.stop}: stopped; a later run continues`);
+      }
+      if (outcome.temporary) {
+        failures++;
+        inARow++;
+        log(`temporary failure: ${outcome.temporary}`);
+        if (inARow === MAX_FAILURES) fail(`stopped after ${inARow} failures in a row; a later run continues`);
+      } else {
+        inARow = 0;
+        cache[features[index]] = outcome.record;
+        saveCache(options.cache, cache);
+      }
+      const done = index + 1;
+      const elapsed = Date.now() - started;
+      const eta = (features.length - done) * (elapsed / done + options.delay);
+      log(`resolved ${done}/${features.length} (${Math.round(done * 100 / features.length)}%), elapsed ${duration(elapsed)}, ETA ~${duration(eta)}, unresolved ${failures}`);
+      if (done < features.length) await sleep(options.delay);
+    }
+    if (failures) fail(`${failures} places are not resolved; a later run tries them again`);
+  } finally {
+    process.off('SIGINT', interrupted);
+    process.off('SIGTERM', interrupted);
+    await session.close();
+  }
+}
+
+export async function main(argv = process.argv.slice(2)) {
+  const options = parseArgs(argv);
+  const features = fs.readFileSync(0, 'utf8').split('\n').map(line => line.trim()).filter(Boolean);
+  if (!features.every(id => /^0x[0-9a-f]{16}:0x[0-9a-f]{16}$/.test(id))) fail('standard input holds a line that is not a feature id');
+  await resolve(features, options);
+}
+
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch(error => { process.stderr.write(`error: ${error.message}\n`); process.exitCode = 1; });
+}

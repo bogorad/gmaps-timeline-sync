@@ -1,0 +1,462 @@
+#!/usr/bin/env node
+// Portions ported from https://github.com/arkenoi/timeline-export
+// get_token.py, web_key.py and extract_key.py (MIT; see LICENSE.timeline-export).
+//
+// gmaps-timeline-places also uses the browser connection of this file.
+
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+import https from 'node:https';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+// Tests replace the Google addresses. Only a loopback address is accepted, so
+// the environment cannot send a secret to another machine.
+export function testAddress(variable, address) {
+  const value = process.env[variable] || '';
+  return value.startsWith('http://127.0.0.1:') ? value : address;
+}
+
+const DOMAIN = 'on_device_location_history';
+const GMS_APP = 'com.google.android.gms';
+const CLIENT_SIG = '38918a453d07199354f8b19af05ec6562ced5788';
+const AUTH_URL = testAddress('GMAPS_TIMELINE_OAUTH_URL', 'https://android.clients.google.com/auth');
+const ACCOUNTS = testAddress('GMAPS_TIMELINE_ACCOUNTS_URL', 'https://accounts.google.com');
+const SIGN_IN_URL = `${ACCOUNTS}/embedded/setup/android?source=com.google.android.gms&xoauth_display_name=Android%20Device`;
+const KEY_BASE = `${ACCOUNTS}/encryption/unlock/android`;
+
+function fail(message) { throw new Error(message); }
+function sleep(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
+
+export function parseArgs(argv) {
+  const options = { timeout: 600000 };
+  const takesValue = new Set(['--port', '--start-browser', '--out', '--email', '--android-id', '--oauth-token-file', '--folsom-file', '--timeout']);
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    const name = arg.slice(2).replaceAll('-', '_');
+    if (takesValue.has(arg)) {
+      if (i + 1 >= argv.length) fail(`${arg} needs a value`);
+      options[name] = argv[++i];
+    } else if (arg === '--stdout' || arg === '--force' || arg === '--help') {
+      options[name] = true;
+    } else {
+      fail(`unknown option: ${arg}`);
+    }
+  }
+  if (options.help) return options;
+  // Without --port, a started browser chooses a free port itself.
+  options.port = Number(options.port ?? (options.start_browser ? 0 : 9222));
+  options.timeout = Number(options.timeout);
+  if (!Number.isInteger(options.port) || options.port < (options.start_browser ? 0 : 1) || options.port > 65535) fail('--port must be from 1 to 65535');
+  if (!(options.timeout > 0)) fail('--timeout must be a positive number of milliseconds');
+  if ((options.stdout ? 1 : 0) + (options.out ? 1 : 0) !== 1) fail('use exactly one of --out FILE or --stdout');
+  return options;
+}
+
+// ---------- browser ----------
+
+export class CDP {
+  constructor(socketUrl) {
+    this.socketUrl = socketUrl;
+    this.next = 1;
+    this.pending = new Map();
+    this.listeners = new Map();
+  }
+
+  async open() {
+    this.socket = new WebSocket(this.socketUrl);
+    await new Promise((resolve, reject) => {
+      this.socket.addEventListener('open', resolve, { once: true });
+      this.socket.addEventListener('error', () => reject(new Error('CDP connection failed')), { once: true });
+    });
+    this.socket.addEventListener('message', event => {
+      const message = JSON.parse(String(event.data));
+      if (!message.id) {
+        for (const listener of this.listeners.get(message.method) || []) listener(message.params || {});
+        return;
+      }
+      const item = this.pending.get(message.id);
+      if (!item) return;
+      this.pending.delete(message.id);
+      if (message.error) item.reject(new Error(message.error.message || 'CDP error'));
+      else item.resolve(message.result || {});
+    });
+    this.socket.addEventListener('close', () => {
+      this.closed = true;
+      for (const item of this.pending.values()) item.reject(new Error('the browser closed the connection'));
+      this.pending.clear();
+    });
+  }
+
+  on(method, listener) {
+    if (!this.listeners.has(method)) this.listeners.set(method, []);
+    this.listeners.get(method).push(listener);
+  }
+
+  send(method, params = {}) {
+    if (this.closed) return Promise.reject(new Error('the browser closed the connection'));
+    const id = this.next++;
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
+      this.socket.send(JSON.stringify({ id, method, params }));
+    });
+  }
+
+  close() { try { this.socket.close(); } catch {} }
+}
+
+async function localJSON(port, pathname, method = 'GET') {
+  const response = await fetch(`http://127.0.0.1:${port}${pathname}`, { method });
+  if (!response.ok) fail(`local browser HTTP ${response.status}`);
+  return response.json();
+}
+
+// openBrowser connects to a Chromium on 127.0.0.1 and opens a new tab. With
+// startPath it starts its own browser with a temporary profile, which close()
+// deletes.
+export async function openBrowser({ port, startPath, args = [] }) {
+  let child, profile, failed;
+  const stop = async () => {
+    if (child && child.exitCode === null && child.signalCode === null && !failed) {
+      const exited = new Promise(resolve => child.once('exit', resolve));
+      child.kill();
+      const timer = setTimeout(() => child.kill('SIGKILL'), 5000);
+      await exited;
+      clearTimeout(timer);
+    }
+    if (profile) fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  };
+  try {
+    if (startPath) {
+      profile = fs.mkdtempSync(path.join(os.tmpdir(), 'gmaps-browser-'));
+      child = spawn(startPath, [`--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', ...args], { stdio: 'ignore' });
+      child.on('error', () => { failed = true; });
+    }
+    let version;
+    for (let attempt = 0; attempt < 300 && !version; attempt++) {
+      if (failed || (child && child.exitCode !== null)) fail('cannot start the browser');
+      try {
+        if (!port) port = Number(fs.readFileSync(path.join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0]);
+        if (port) version = await localJSON(port, '/json/version');
+      } catch {}
+      if (!version) await sleep(100);
+    }
+    if (!version) fail('cannot connect to the browser on 127.0.0.1');
+    const tab = await localJSON(port, `/json/new?${encodeURIComponent('about:blank')}`, 'PUT');
+    const socketUrl = new URL(tab.webSocketDebuggerUrl);
+    socketUrl.hostname = '127.0.0.1';
+    const cdp = new CDP(socketUrl.href);
+    await cdp.open();
+    return {
+      cdp,
+      async close() {
+        cdp.close();
+        if (!startPath) await fetch(`http://127.0.0.1:${port}/json/close/${tab.id}`).catch(() => {});
+        await stop();
+      },
+    };
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+}
+
+// ---------- token exchange (the fields of gpsoauth 2.0.0) ----------
+
+function commonFields(email, androidId) {
+  return {
+    accountType: 'HOSTED_OR_GOOGLE', ...(email ? { Email: email } : {}), has_permission: '1',
+    source: 'android', androidId, device_country: 'us', operatorCountry: 'us', lang: 'en',
+    sdk_version: '17', google_play_services_version: '240913000', client_sig: CLIENT_SIG,
+  };
+}
+
+function authRequest(fields, endpoint = AUTH_URL) {
+  const form = new URLSearchParams(fields).toString();
+  const transport = new URL(endpoint).protocol === 'https:' ? https : http;
+  return new Promise((resolve, reject) => {
+    const headers = { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': 'GoogleAuth/1.4', 'accept-encoding': 'identity' };
+    const request = transport.request(endpoint, { method: 'POST', headers }, response => {
+      let data = '';
+      response.on('data', chunk => {
+        data += chunk;
+        if (data.length > 1048576) request.destroy(new Error('login response too large'));
+      });
+      response.on('end', () => {
+        const values = {};
+        for (const line of data.split('\n')) {
+          const at = line.indexOf('=');
+          if (at >= 0) values[line.slice(0, at).trim()] = line.slice(at + 1).trim();
+        }
+        resolve({ status: response.statusCode, values });
+      });
+    });
+    request.on('error', () => reject(new Error('the login request failed')));
+    request.end(form);
+  });
+}
+
+// exchangeToken makes the master token. Google names the account in the answer.
+async function exchangeToken(email, oauthToken, androidId, endpoint) {
+  const response = await authRequest({
+    ...commonFields(email, androidId), add_account: '1', ACCESS_TOKEN: '1', Token: oauthToken,
+    service: 'ac2dm', callerSig: CLIENT_SIG, droidguard_results: 'dummy123',
+  }, endpoint);
+  if (response.values.Error || response.status !== 200 || !response.values.Token) fail('the token exchange failed: sign in again');
+  const address = email || response.values.Email;
+  if (!address) fail('Google sent no address: sign in again and use --email ADDRESS');
+  return { email: address, masterToken: response.values.Token };
+}
+
+async function performOAuth(email, masterToken, androidId, service, endpoint) {
+  const response = await authRequest({ ...commonFields(email, androidId), EncryptedPasswd: masterToken, service, app: GMS_APP }, endpoint);
+  if (response.values.Error || response.status !== 200 || !response.values.Auth) fail('Google login failed: a new login is necessary');
+  if (response.values.Auth.includes('WILL_NOT_SIGN_IN')) fail('Google does not sign in with this request');
+  return response.values.Auth;
+}
+
+// ---------- key ----------
+
+function varint(number) {
+  let value = BigInt(number);
+  const output = [];
+  do {
+    let byte = Number(value & 0x7fn);
+    value >>= 7n;
+    if (value) byte |= 0x80;
+    output.push(byte);
+  } while (value);
+  return Buffer.from(output);
+}
+function fieldVarint(number, value) { return Buffer.concat([varint(number * 8), varint(value)]); }
+function fieldBytes(number, value) {
+  const bytes = Buffer.from(value);
+  return Buffer.concat([varint(number * 8 + 2), varint(bytes.length), bytes]);
+}
+
+// KeyDeliveryInfo{operationType=START_KEY_RETRIEVAL, domain, sessionId}
+function buildKDI(sessionId) {
+  return Buffer.concat([fieldVarint(1, 1), fieldBytes(2, fieldBytes(1, DOMAIN)), fieldBytes(6, sessionId)]);
+}
+
+// The page sends key material as base64 or as a {"0":b,"1":b,...} byte map.
+function bytesFromMaterial(value) {
+  if (typeof value === 'string') return /^[A-Za-z0-9+/_=-]+$/.test(value) ? Buffer.from(value, 'base64') : null;
+  if (!value || typeof value !== 'object') return null;
+  const keys = Object.keys(value);
+  if (!keys.length || !keys.every(key => /^\d+$/.test(key))) return null;
+  return Buffer.from(keys.sort((a, b) => a - b).map(key => Number(value[key])));
+}
+
+export function selectDomainKey(parsed, domain) {
+  let best = null;
+  const walk = (item, inherited) => {
+    if (!item || typeof item !== 'object') return;
+    const epoch = Number.isFinite(Number(item.epoch)) ? Number(item.epoch) : inherited;
+    for (const name of ['keyMaterial', 'key']) {
+      const bytes = bytesFromMaterial(item[name]);
+      if (bytes?.length === 32 && (!best || epoch > best.epoch)) best = { epoch, key: bytes };
+    }
+    for (const child of Object.values(item)) walk(child, epoch);
+  };
+  walk(parsed?.[domain], 0);
+  if (!best) fail(`no 32-byte key for ${domain} found`);
+  return best;
+}
+
+function readVarint(bytes, position) {
+  let result = 0n;
+  for (let shift = 0n; position < bytes.length && shift < 70n; shift += 7n) {
+    const byte = bytes[position++];
+    result |= BigInt(byte & 0x7f) << shift;
+    if (!(byte & 0x80)) return [result, position];
+  }
+  throw new Error('invalid protobuf varint');
+}
+
+// wireFields gives the length-delimited fields of a protobuf message, or null
+// when the bytes are not a message.
+function wireFields(bytes) {
+  const fields = [];
+  try {
+    for (let position = 0; position < bytes.length;) {
+      let tag, value;
+      [tag, position] = readVarint(bytes, position);
+      const wire = Number(tag & 7n);
+      if (wire === 0) [, position] = readVarint(bytes, position);
+      else if (wire === 1) position += 8;
+      else if (wire === 5) position += 4;
+      else if (wire === 2) {
+        [value, position] = readVarint(bytes, position);
+        const end = position + Number(value);
+        fields.push(bytes.subarray(position, end));
+        position = end;
+      } else return null;
+      if (position > bytes.length) return null;
+    }
+  } catch {
+    return null;
+  }
+  return fields;
+}
+
+// keyFromFolsom is the port of extract_key.py: in the entry that names the
+// domain, the 32-byte value two messages deeper.
+export function keyFromFolsom(bytes, domain = DOMAIN) {
+  const name = Buffer.from(domain);
+  const inside = list => list.flatMap(item => wireFields(item) || []);
+  const find = (data, depth) => {
+    const fields = depth <= 8 && wireFields(data);
+    if (!fields) return null;
+    if (fields.some(value => value.equals(name))) {
+      const found = inside(inside(fields)).find(value => value.length === 32);
+      if (found) return Buffer.from(found);
+    }
+    for (const value of fields) {
+      const found = find(value, depth + 1);
+      if (found) return found;
+    }
+    return null;
+  };
+  return find(bytes, 0) || fail(`no 32-byte key for ${domain} found in the Folsom key store`);
+}
+
+// ---------- login ----------
+
+async function signIn(cdp, email, androidId, timeout, endpoint) {
+  await cdp.send('Page.enable');
+  await cdp.send('Network.enable');
+  const navigated = await cdp.send('Page.navigate', { url: SIGN_IN_URL });
+  if (navigated.errorText) fail(`cannot open the sign-in page (${navigated.errorText})`);
+  process.stderr.write('Sign in to Google in the browser. If Google shows terms, accept them.\n');
+  const deadline = Date.now() + timeout;
+  let cookie = null;
+  while (Date.now() < deadline && !cookie) {
+    const result = await cdp.send('Network.getCookies', { urls: [ACCOUNTS] });
+    cookie = (result.cookies || []).find(item => item.name === 'oauth_token' && item.value);
+    if (!cookie) await sleep(500);
+  }
+  if (!cookie) fail('the sign-in was not completed in time');
+  try {
+    return await exchangeToken(email, cookie.value, androidId, endpoint);
+  } finally {
+    await cdp.send('Network.deleteCookies', { name: 'oauth_token', domain: cookie.domain, path: cookie.path || '/' });
+  }
+}
+
+export async function keyWithBrowser(cdp, email, androidId, masterToken, timeout, performOAuthFn = performOAuth) {
+  const kdi = buildKDI(crypto.randomUUID()).toString('base64url');
+  const target = `${KEY_BASE}?kdi=${kdi}&hl=en`;
+  // This address signs in by itself. It is a secret.
+  const signedInUrl = await performOAuthFn(email, masterToken, androidId, 'weblogin:continue=' + encodeURIComponent(target));
+  const calls = [];
+  cdp.on('Runtime.bindingCalled', params => {
+    if (params.name !== '__gmapsLoginCall') return;
+    try { calls.push(JSON.parse(params.payload)); } catch {}
+  });
+  await cdp.send('Page.enable');
+  await cdp.send('Runtime.enable');
+  await cdp.send('Runtime.addBinding', { name: '__gmapsLoginCall' });
+  // The page talks to Play services through "window.mm".
+  const shim = `(() => {
+    const names = ['setVaultSharedKeys','setConsent','closeView','getAccountId','getDomainState','setDomainState','onKeyRetrievalResult','log'];
+    window.mm = {};
+    for (const name of names) window.mm[name] = (...args) => {
+      window.__gmapsLoginCall(JSON.stringify({ name, args }));
+      return name === 'getAccountId' ? '' : null;
+    };
+  })()`;
+  await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: shim });
+  const navigated = await cdp.send('Page.navigate', { url: signedInUrl });
+  if (navigated.errorText) fail(`cannot open the key page (${navigated.errorText})`);
+  process.stderr.write('Enter your Google password in the key page. The program waits for the Timeline key.\n');
+  const deadline = Date.now() + timeout;
+  let shared = null;
+  while (Date.now() < deadline && !shared) {
+    shared = calls.find(call => call.name === 'setVaultSharedKeys');
+    if (shared) break;
+    if (cdp.closed) fail('the browser closed the connection');
+    await sleep(500);
+  }
+  if (!shared) fail('the key page did not deliver the key in time');
+  let payload = shared.args.at(-1);
+  if (typeof payload === 'string') {
+    try { payload = JSON.parse(payload); } catch { fail('the key page delivered data that is not JSON'); }
+  }
+  return selectDomainKey(payload, DOMAIN);
+}
+
+function refuseExisting(options) {
+  if (options.out && !options.force && fs.existsSync(options.out)) fail('the output file exists; use --force to replace it');
+}
+
+export function outputCredentials(credentials, options, stdout = process.stdout, stderr = process.stderr) {
+  const data = JSON.stringify(credentials) + '\n';
+  if (options.stdout) {
+    if (stdout.isTTY) fail('--stdout refuses a terminal');
+    stdout.write(data);
+    return;
+  }
+  refuseExisting(options);
+  fs.mkdirSync(path.dirname(path.resolve(options.out)), { recursive: true, mode: 0o700 });
+  // Always a new file: the mode or a link of a replaced file must not stay.
+  if (options.force) fs.rmSync(options.out, { force: true });
+  fs.writeFileSync(options.out, data, { mode: 0o600, flag: 'wx' });
+  fs.chmodSync(options.out, 0o600);
+  stderr.write(`credentials written to ${options.out} with mode 0600; treat the file as a password\n`);
+}
+
+const USAGE = `usage: gmaps-timeline-login (--start-browser PATH | --port PORT) (--out FILE [--force] | --stdout)
+  [--email ADDRESS] [--android-id HEX] [--oauth-token-file FILE] [--folsom-file FILE] [--timeout MS]
+`;
+
+export async function main(argv = process.argv.slice(2), dependencies = {}) {
+  const options = parseArgs(argv);
+  const stdout = dependencies.stdout || process.stdout;
+  const stderr = dependencies.stderr || process.stderr;
+  if (options.help) { stderr.write(USAGE); return; }
+  // Refuse before the user signs in.
+  if (options.stdout && stdout.isTTY) fail('--stdout refuses a terminal');
+  refuseExisting(options);
+  const androidId = options.android_id || crypto.randomBytes(8).toString('hex');
+  if (!/^[0-9a-f]{16}$/.test(androidId)) fail('--android-id must be 16 hexadecimal digits');
+  let key = options.folsom_file ? keyFromFolsom(fs.readFileSync(options.folsom_file)) : null;
+  let session, account;
+  const open = async () => {
+    session = await (dependencies.openBrowser || openBrowser)({ port: options.port, startPath: options.start_browser });
+    return session.cdp;
+  };
+  // An interrupted run also deletes its temporary profile.
+  const interrupted = () => { Promise.resolve(session?.close()).finally(() => process.exit(1)); };
+  process.once('SIGINT', interrupted);
+  process.once('SIGTERM', interrupted);
+  try {
+    if (options.oauth_token_file) {
+      const oauthToken = fs.readFileSync(options.oauth_token_file, 'utf8').trim();
+      if (!oauthToken) fail('the oauth token file is empty');
+      account = await exchangeToken(options.email, oauthToken, androidId, dependencies.oauthEndpoint);
+    } else {
+      account = await signIn(await open(), options.email, androidId, options.timeout, dependencies.oauthEndpoint);
+    }
+    if (!key) {
+      const cdp = session?.cdp || await open();
+      const oauth = (email, token, id, service) => performOAuth(email, token, id, service, dependencies.oauthEndpoint);
+      const selected = await keyWithBrowser(cdp, account.email, androidId, account.masterToken, options.timeout, oauth);
+      stderr.write(`Timeline key of epoch ${selected.epoch}\n`);
+      key = selected.key;
+    }
+    outputCredentials({ email: account.email, android_id: androidId, master_token: account.masterToken, key: key.toString('base64') }, options, stdout, stderr);
+  } finally {
+    process.off('SIGINT', interrupted);
+    process.off('SIGTERM', interrupted);
+    await session?.close();
+  }
+}
+
+// realpath: the program can be started through a link.
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch(error => { process.stderr.write(`error: ${error.message}\n`); process.exitCode = 1; });
+}

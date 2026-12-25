@@ -1,0 +1,96 @@
+[
+ {
+  "address": "1 Sample Road, 90210 Exampletown, Exampleland",
+  "parts": {
+   "country": "Exampleland",
+   "postalCode": "90210",
+   "town": "Exampletown"
+  }
+ },
+ {
+  "address": "2 Demo Street, Springfield 54321, Demoland",
+  "parts": {
+   "country": "Demoland",
+   "postalCode": "54321",
+   "town": "Springfield"
+  }
+ },
+ {
+  "address": "3 Demo Avenue, Riverton, CA 90211, Demoland",
+  "parts": {
+   "country": "Demoland",
+   "postalCode": "90211",
+   "adminArea": "CA",
+   "town": "Riverton"
+  }
+ },
+ {
+  "address": "Riverton, CA 90211-1234, Demoland",
+  "parts": {
+   "country": "Demoland",
+   "postalCode": "90211-1234",
+   "adminArea": "CA",
+   "town": "Riverton"
+  }
+ },
+ {
+  "address": "4 Test Lane, London NW1 6XE, Testland",
+  "parts": {
+   "country": "Testland",
+   "postalCode": "NW1 6XE",
+   "town": "London"
+  }
+ },
+ {
+  "address": "5 Work Way, Sapporo 100-0001, Nihonia",
+  "parts": {
+   "country": "Nihonia",
+   "postalCode": "100-0001",
+   "town": "Sapporo"
+  }
+ },
+ {
+  "address": "6 North Way, Toronto M5E 1E5, Northland",
+  "parts": {
+   "country": "Northland",
+   "postalCode": "M5E 1E5",
+   "town": "Toronto"
+  }
+ },
+ {
+  "address": "D-12345 Musterort, Demoland",
+  "parts": {
+   "country": "Demoland",
+   "postalCode": "12345",
+   "town": "Musterort"
+  }
+ },
+ {
+  "address": "Old Square, Riverton, 123456, Demoland",
+  "parts": {
+   "country": "Demoland",
+   "town": "123456"
+  }
+ },
+ {
+  "address": "Old Square, Riverton, Demoland",
+  "parts": {
+   "country": "Demoland",
+   "town": "Riverton"
+  }
+ },
+ {
+  "address": "Demoland",
+  "parts": {
+   "country": "Demoland"
+  }
+ },
+ {
+  "address": " , ,",
+  "parts": {}
+ },
+ {
+  "address": "",
+  "parts": {}
+ }
+]
