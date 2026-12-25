@@ -65,13 +65,13 @@
   onNewFile = lib.mkOption {
     type = lib.types.nullOr lib.types.path;
     default = null;
-    description = "Program run as PROGRAM FILE after each new data file.";
+    description = "Program run as PROGRAM FILE after each new data file. The data counts as delivered when it ends with status 0.";
   };
 
   fullExport = lib.mkOption {
     type = lib.types.bool;
     default = true;
-    description = "Make Timeline-full.json after each run with new data.";
+    description = "Make Timeline-full.json again after each run.";
   };
 
   places = lib.mkOption {

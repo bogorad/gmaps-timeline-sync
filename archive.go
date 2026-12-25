@@ -11,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -111,9 +113,9 @@ func readArchive(stateDir string) ([]segmentRow, error) {
 		return nil, err
 	}
 	sort.SliceStable(index.Entries, func(i, j int) bool { return index.Entries[i].LastSeen.Before(index.Entries[j].LastSeen) })
-	newest := map[string]int{} // the newest version of each element
+	newest := map[string]int{} // the newest version of each block
 	for version, entry := range index.Entries {
-		newest[entry.ElementID] = version
+		newest[blockOf(entry.ElementID)] = version
 	}
 	rows := map[rowKey]segmentRow{}
 	// present has the entries of the newest versions: what Google last sent.
@@ -137,7 +139,7 @@ func readArchive(stateDir string) ([]segmentRow, error) {
 				row.Version = version
 				key := rowKey{row.DatabaseID, row.SegmentID}
 				rows[key] = row
-				if newest[entry.ElementID] == version {
+				if newest[blockOf(entry.ElementID)] == version {
 					present[key] = true
 				}
 			}
@@ -145,6 +147,20 @@ func readArchive(stateDir string) ([]segmentRow, error) {
 	}
 	markSuperseded(rows, present)
 	return sortedRows(rows), nil
+}
+
+// blockOf names the block of an element id "<database>;<table>;<first>;<last>".
+// A block spans 1024 row ids; its first and last id can change.
+func blockOf(elementID string) string {
+	parts := strings.Split(elementID, ";")
+	if len(parts) != 4 {
+		return elementID
+	}
+	first, err := strconv.ParseUint(parts[2], 10, 64)
+	if err != nil {
+		return elementID
+	}
+	return fmt.Sprintf("%s;%s;%d", parts[0], parts[1], first/1024)
 }
 
 // markSuperseded marks an entry that is gone from the newest version of its

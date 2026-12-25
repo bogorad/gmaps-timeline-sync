@@ -68,6 +68,7 @@ http.createServer((request, reply) => {
       return reply.end(frame(response()));
     }
     if (request.url.startsWith('/places/')) {
+      if (request.headers['x-goog-api-key'] === 'refused-key') { reply.writeHead(403); return reply.end('PERMISSION_DENIED'); }
       reply.writeHead(200, { 'content-type': 'application/json' });
       return reply.end(JSON.stringify({ displayName: { text: 'Synthetic Place' }, formattedAddress: '1 Sample Road, 90210 Exampletown, Exampleland' }));
     }

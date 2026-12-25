@@ -212,14 +212,15 @@ func TestReplacedEntriesAreSuperseded(t *testing.T) {
 		return testRow(1, "SyntheticPhone", id, start, end, 1, visitBlob(start, end, intPtr(0), true))
 	}
 	object := func(database uint64, block int, rows ...segmentRow) archiveObject {
-		return testObject(fmt.Sprintf("%d;semantic_segment_table;%d;%d", database, block, block+1023), database, snapshotBytes(database, "SyntheticPhone", rows))
+		return testObject(fmt.Sprintf("%d;semantic_segment_table;%d;%d", database, block, block+len(rows)), database, snapshotBytes(database, "SyntheticPhone", rows))
 	}
 	stateDir := t.TempDir()
 	// "draft" is replaced by "final", which overlaps it. "removed" has no
 	// replacement: a path and a visit of another device do not count.
+	// The last row id of the element changes with its content.
 	first := object(1, 1, visit("draft", 1000, 2000), visit("removed", 5000, 6000))
 	path := testRow(1, "SyntheticPhone", "path", 5000, 6000, 3, pathBlob(5000, 6000, intPtr(0), []uint64{0}, false))
-	second := object(1, 1, visit("final", 1000, 2500), path)
+	second := object(1, 2, visit("final", 1000, 2500), path, visit("later", 9000, 9100))
 	other := object(2, 1, visit("elsewhere", 5000, 6000))
 	for step, objects := range [][]archiveObject{{first}, {second, other}} {
 		if err := writeArchive(stateDir, objects, time.Unix(int64(100+step), 0)); err != nil {
@@ -240,7 +241,7 @@ func TestReplacedEntriesAreSuperseded(t *testing.T) {
 		}
 		return found
 	}
-	if got := ids(); len(got) != 4 {
+	if got := ids(); len(got) != 5 {
 		t.Fatalf("export without replaced entries: %v", got)
 	}
 	marked := 0
@@ -250,7 +251,7 @@ func TestReplacedEntriesAreSuperseded(t *testing.T) {
 			marked++
 		}
 	}
-	if len(all) != 5 || marked != 1 {
+	if len(all) != 6 || marked != 1 {
 		t.Fatalf("export with replaced entries: %v", all)
 	}
 	rows, err := readArchive(stateDir)

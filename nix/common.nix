@@ -20,10 +20,15 @@
     }
   ];
 
-  loadCredential =
-    lib.optional (!cfg.credentialsEncrypted) "credentials:${cfg.credentialsFile}"
-    ++ lib.optional (cfg.placesApiKeyFile != null) "places-api-key:${cfg.placesApiKeyFile}";
+  loadCredential = lib.optional (!cfg.credentialsEncrypted) "credentials:${cfg.credentialsFile}";
   loadCredentialEncrypted = lib.optional cfg.credentialsEncrypted "credentials:${cfg.credentialsFile}";
+  placesCredential = lib.optional (
+    cfg.places == "api" && cfg.placesApiKeyFile != null
+  ) "places-api-key:${cfg.placesApiKeyFile}";
+
+  # The search for names is its own unit: it can take hours, and the next daily
+  # download must not wait for it.
+  placesUnit = "gmaps-timeline-sync-places.service";
 
   timer = {
     OnCalendar = cfg.onCalendar;

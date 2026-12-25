@@ -21,7 +21,8 @@ check:
     just test
     nix build -L --no-link --no-update-lock-file \
         .#checks.{{ system }}.package .#checks.{{ system }}.login .#checks.{{ system }}.format \
-        .#checks.{{ system }}.node-tests .#checks.{{ system }}.home
+        .#checks.{{ system }}.node-tests .#checks.{{ system }}.home \
+        .#checks.{{ system }}.nixos
 
 # Needs KVM.
 vm-test:

@@ -1,4 +1,4 @@
-# The two scripts of the service. writeShellApplication checks them with
+# The scripts of the two services. writeShellApplication checks them with
 # ShellCheck when they are built.
 {
   lib,
@@ -17,28 +17,9 @@ let
       bashOptions = [ ];
     });
   state = lib.escapeShellArg stateDir;
-  places =
-    {
-      api = ''-method api -api-key-file "$CREDENTIALS_DIRECTORY/places-api-key"'';
-      browser = "-method browser -browser ${lib.escapeShellArg (lib.getExe chromium)}";
-    }
-    .${cfg.places};
-
-  # The data goes out first: the search for names can take hours. A failed
-  # search does not stop the delivery.
-  hook = script "gmaps-timeline-sync-hook" ''
-    ${lib.optionalString (cfg.onNewFile != null) ''
-      ${lib.escapeShellArg "${cfg.onNewFile}"} "$1" || exit 1
-    ''}
-    ${lib.optionalString (cfg.places != null) ''
-      ${program} places -state-dir ${state} ${places} \
-        || echo "the names of places are not complete; the next run continues" >&2
-    ''}
-    ${lib.optionalString cfg.fullExport ''
-      ${program} export -state-dir ${state} -format full \
-        -o ${lib.escapeShellArg "${outputDir}/Timeline-full.json"} || exit 1
-    ''}
-    exit 0
+  fullExport = lib.optionalString cfg.fullExport ''
+    ${program} export -state-dir ${state} -format full \
+      -o ${lib.escapeShellArg "${outputDir}/Timeline-full.json"} || exit 1
   '';
 
   arguments = [
@@ -50,8 +31,10 @@ let
     cfg.settle
     "-stale-after"
     cfg.staleAfter
+  ]
+  ++ lib.optionals (cfg.onNewFile != null) [
     "-exec"
-    hook
+    "${cfg.onNewFile}"
   ]
   ++ lib.optionals (cfg.startDate != null) [
     "-start"
@@ -61,7 +44,29 @@ let
     "-main-device"
     prefix
   ]) cfg.mainDevices;
+
+  search =
+    {
+      api = ''-method api -api-key-file "$CREDENTIALS_DIRECTORY/places-api-key"'';
+      browser = "-method browser -browser ${lib.escapeShellArg (lib.getExe chromium)}";
+    }
+    .${cfg.places};
 in
-script "gmaps-timeline-sync-run" ''
-  exec ${program} sync -credentials "$CREDENTIALS_DIRECTORY/credentials" ${lib.escapeShellArgs arguments}
-''
+{
+  # Status 3 (old backup) comes after the data was delivered.
+  sync = script "gmaps-timeline-sync-run" ''
+    ${program} sync -credentials "$CREDENTIALS_DIRECTORY/credentials" ${lib.escapeShellArgs arguments}
+    status=$?
+    if [ "$status" -ne 0 ] && [ "$status" -ne 3 ]; then exit "$status"; fi
+    ${fullExport}
+    exit "$status"
+  '';
+
+  # A search that stopped has names too, so the full export is made again.
+  places = script "gmaps-timeline-sync-places-run" ''
+    ${program} places -state-dir ${state} ${search}
+    status=$?
+    ${fullExport}
+    exit "$status"
+  '';
+}

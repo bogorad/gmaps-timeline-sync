@@ -77,6 +77,7 @@
               touch $out
             '';
         home = import ./nix/home-check.nix { inherit pkgs; };
+        nixos = import ./nix/nixos-check.nix { inherit pkgs; };
         vm-test = import ./nix/vm-test.nix { inherit pkgs; };
       });
     };
