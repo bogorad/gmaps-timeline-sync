@@ -2,82 +2,46 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-0891b2.svg)](LICENSE)
 
-Get your own Google Maps Timeline as JSON, each day, without your phone in your hand.
+For years, Google Maps kept a diary for you: where you were, how you got there, how long you stayed. You could open it in a browser and leaf through your own past. Then, in 2024, the diary moved. The website lost it, and today the Timeline lives on your phone.
 
-Since 2024 the Timeline is on the phone and no longer on the Google website. The phone can keep an encrypted backup at Google. `gmaps-timeline-sync` downloads this backup, decrypts it on your machine, and keeps **all** of it.
+Only one thing still leaves the phone: a backup. If you switch it on, the phone sends an encrypted copy to Google, and Google keeps it without being able to show it to you. To get your own history as a file, you have to pick up the phone, find the export button, and move the file yourself. Every time.
 
-- **Archive:** everything that Google sends, without a filter. The archive only grows. It keeps an entry also when Google or the phone deletes it later.
-- **Full export:** one JSON file with all visits, movements, paths and trips, with names of places, travel modes, descriptions and GPS tracks. Also as SQLite.
-- **New data each day:** a small JSON file in the format of the phone export (`semanticSegments`) for other programs, for example [Dawarich](https://github.com/Freika/dawarich).
-- **Report:** how far, how long and how often you moved with each travel mode.
+`gmaps-timeline-sync` does this for you. Each night it fetches the backup, decrypts it on your own machine, puts everything into an archive that never forgets, and writes down what is new since yesterday. You log in once. After that you can leave the phone in your pocket.
 
-- Go for the data, JavaScript for the login and for the names of places through a browser. No Python.
-- Packages and modules for **NixOS** and **Home Manager**, with a systemd service and a daily timer.
-- Your data goes only from Google to your machine. Only the search for names of places sends something: the place numbers of Google, back to Google.
+This is the story of how to set it up, and of what happens afterwards.
 
 > [!IMPORTANT]
-> This project has no connection with Google. The protocol is not documented and can change at any time. Use it only for your own account.
+> This project has no connection with Google. The protocol is not documented, and Google can change it at any time. Use it only for your own account.
 
-## Contents
+## It starts on the phone
 
-1. [Before you start](#before-you-start)
-2. [Log in](#log-in)
-3. [Store the credentials](#store-the-credentials)
-4. [NixOS](#nixos)
-5. [Home Manager](#home-manager)
-6. [Without Nix modules](#without-nix-modules)
-7. [Options](#options)
-8. [What it saves](#what-it-saves)
-9. [Names of places](#names-of-places)
-10. [Travel modes](#travel-modes)
-11. [How it finds new data](#how-it-finds-new-data)
-12. [Messages](#messages)
-13. [Example: Dawarich](#example-dawarich)
-14. [How it works](#how-it-works)
-15. [Work of others](#work-of-others)
+There is nothing to fetch if the phone does not send anything. So take it out one last time: open Google Maps, tap your picture, then **Timeline**, then the cloud symbol, and switch **Backup** on. The phone sends the backup when it finds the time, mostly on Wi-Fi, so do not expect it within the next minute.
 
-## Before you start
+While you wait, make sure that the computer in front of you has Chromium or Chrome. You need it one time, for the login. It does not have to be the computer that does the work later.
 
-**The backup must be on, on the phone:** Google Maps → your picture → **Timeline** → cloud symbol → **Backup**. Without it, there is no data at Google. The phone sends the backup in the background, mostly on Wi-Fi.
-
-You also need Chromium or Chrome for the login, one time.
-
-## Log in
+## You log in once
 
 ```bash
 nix run github:bogorad/gmaps-timeline-sync#gmaps-timeline-login -- \
   --start-browser chromium --out credentials.json
 ```
 
-1. A browser window with a new, empty profile opens. Sign in to Google. If Google shows terms, accept them.
-2. A second page opens and asks for your password again. This page gives the key of your Timeline.
-3. The program writes `credentials.json` with mode `0600` and closes the browser.
+A browser window opens with a fresh, empty profile. Sign in to Google as you always do. If Google shows its terms, accept them. Then a second page appears and asks for your password again. This is not a mistake: the first page tells Google who you are, and the second one hands over the key that opens your Timeline. You type the password only into Google's own pages. The program never asks for it.
 
-You type the password only into the page of Google. The program never asks for it.
-
-Use `--port 9222` with a Chromium that already has remote debugging enabled. Use `--oauth-token-file FILE` when the sign-in was done in another browser: `FILE` holds the value of the `oauth_token` cookie. The key page still needs a browser. Use `--folsom-file FolsomKeyStore.pb` when you already have the key store of an Android device. With both, no browser is necessary.
-
-Google tells the program the address of the account. `--email ADDRESS` is only necessary when it does not.
-
-The machine with the browser can be a different one from the machine that runs the daily service. Move only the encrypted file between them.
-
-## Store the credentials
+When both are done, the browser closes, its profile is deleted, and `credentials.json` is on your disk, readable only by you. It holds four things: your address, a device number that the program made up, a *master token*, and the key.
 
 > [!CAUTION]
-> **Treat this file as your Google password.** It holds a *master token*. This token can open much more of your Google account than the Timeline. Do not put it into Git or into the Nix store without encryption.
+> **Treat this file like your Google password.** The master token opens much more of your account than the Timeline. Never put it into Git or into the Nix store without encryption.
 
-The file holds four values: `email`, `android_id`, `master_token`, and `key`. The program reads it and never writes it.
+If you prefer a browser that already runs with remote debugging, use `--port 9222` in place of `--start-browser`. If Google does not tell the program your address, add `--email you@example.com`. And an existing file is only replaced when you say `--force`.
 
-| Method | Good for |
-| --- | --- |
-| [sops-nix](#sops-nix) | You already keep secrets in your configuration repository |
-| [agenix](#agenix) | The same, with `age` files |
-| [systemd-creds](#systemd-creds) | One machine, no other tool |
-| [Plain file](#plain-file) | A quick test, or a machine with an encrypted disk |
+## You put the secret away
 
-After you store it, delete the plain `credentials.json`.
+The file should not stay where it is. Where it goes depends on how you already keep your secrets. All these ways end at the same place: one setting, `credentialsFile`, with the path of a file that the service can read.
 
-### sops-nix
+Better still, let the credentials never touch the disk at all. With `--stdout` the login writes them into a pipe, and refuses to write them to a terminal.
+
+**If you use sops-nix**, encrypt them straight into your configuration:
 
 ```bash
 gmaps-timeline-login --start-browser chromium --stdout \
@@ -85,10 +49,6 @@ gmaps-timeline-login --start-browser chromium --stdout \
       --input-type json --output-type json /dev/stdin > secrets/timeline.json
 ```
 
-The plain values go only through the pipe. They are never on the disk.
-
-NixOS:
-
 ```nix
 { config, ... }:
 {
@@ -101,29 +61,13 @@ NixOS:
 }
 ```
 
-Home Manager, with the Home Manager module of sops-nix:
-
-```nix
-{ config, ... }:
-{
-  sops.secrets.timeline = {
-    sopsFile = ./secrets/timeline.json;
-    format = "json";
-    key = ""; # the whole file, not one value of it
-  };
-  services.gmaps-timeline-sync.credentialsFile = config.sops.secrets.timeline.path;
-}
-```
-
-### agenix
+**If you use agenix**, it looks much the same:
 
 ```bash
 gmaps-timeline-login --start-browser chromium --stdout \
   | age --encrypt --recipient 'age1...' --output secrets/timeline.age
 ```
 
-NixOS:
-
 ```nix
 { config, ... }:
 {
@@ -132,21 +76,9 @@ NixOS:
 }
 ```
 
-Home Manager, with the Home Manager module of agenix:
+Both Nix fragments are the same for NixOS and for Home Manager, as long as you have loaded the matching module of sops-nix or agenix.
 
-```nix
-{ config, ... }:
-{
-  age.secrets.timeline.file = ./secrets/timeline.age;
-  services.gmaps-timeline-sync.credentialsFile = config.age.secrets.timeline.path;
-}
-```
-
-### systemd-creds
-
-The file can be read only on the machine that made it.
-
-NixOS:
+**If you want no extra tool**, systemd can lock the file to one machine. On NixOS:
 
 ```bash
 gmaps-timeline-login --start-browser chromium --stdout \
@@ -162,7 +94,7 @@ gmaps-timeline-login --start-browser chromium --stdout \
 }
 ```
 
-Home Manager:
+In Home Manager, the same works for your own user:
 
 ```bash
 gmaps-timeline-login --start-browser chromium --stdout \
@@ -170,6 +102,7 @@ gmaps-timeline-login --start-browser chromium --stdout \
 ```
 
 ```nix
+{ config, ... }:
 {
   services.gmaps-timeline-sync = {
     credentialsFile = "${config.home.homeDirectory}/.config/gmaps-timeline-sync.cred";
@@ -178,45 +111,18 @@ gmaps-timeline-login --start-browser chromium --stdout \
 }
 ```
 
-### Plain file
+**And if you only want to try it**, a plain file is enough. Keep it for yourself, and preferably on an encrypted disk:
 
 ```bash
 sudo install -m 0600 -o root credentials.json /etc/gmaps-timeline-sync.json   # NixOS
 install -m 0600 credentials.json ~/.config/gmaps-timeline-sync.json           # Home Manager
 ```
 
-NixOS:
+Write the path as a string, in quotes. Without them, Nix copies the file into its store, where every user can read it. The module refuses such a path. And whichever way you chose: delete the `credentials.json` that you no longer need.
 
-```nix
-{
-  services.gmaps-timeline-sync.credentialsFile = "/etc/gmaps-timeline-sync.json";
-}
-```
+## You switch it on
 
-Home Manager:
-
-```nix
-{ config, ... }:
-{
-  services.gmaps-timeline-sync.credentialsFile = "${config.home.homeDirectory}/.config/gmaps-timeline-sync.json";
-}
-```
-
-Use an absolute string path. A path without quotes can copy the file into the Nix store. The module refuses a path in the store.
-
-### How long they work
-
-| Item | Life | Renewal |
-| --- | --- | --- |
-| Access token | 1 to 2 hours | Automatic, in each run. It is not stored. |
-| Master token | Google gives no end date | Not necessary |
-| Timeline key | Until Google changes it | A new login |
-
-You need a new login after a change of the Google password, after you remove the device or session, or after Google creates a new Timeline key epoch. The program tells you.
-
-**To end the access:** change your Google password, or remove the device or session at <https://myaccount.google.com/device-activity>. To delete the file is not sufficient if a copy exists.
-
-## NixOS
+On **NixOS**, add the flake and four lines:
 
 ```nix
 {
@@ -239,18 +145,10 @@ You need a new login after a change of the Google password, after you remove the
 }
 ```
 
-The service runs each day at 05:30 with its own system user. The files are in `/var/lib/gmaps-timeline-sync/out`.
-
-```bash
-sudo systemctl start gmaps-timeline-sync        # run it now
-systemctl list-timers gmaps-timeline-sync       # the next run
-journalctl -u gmaps-timeline-sync               # what it did
-```
-
-## Home Manager
+With **Home Manager**, hand the inputs of your flake over with `extraSpecialArgs = { inherit inputs; }` (or `home-manager.extraSpecialArgs` when it runs as a part of NixOS), and then:
 
 ```nix
-{ config, ... }:
+{ config, inputs, ... }:
 {
   imports = [ inputs.gmaps-timeline-sync.homeModules.default ];
 
@@ -261,167 +159,74 @@ journalctl -u gmaps-timeline-sync               # what it did
 }
 ```
 
-The files are in `~/.local/state/gmaps-timeline-sync/out`.
+You probably do not want to wait until tomorrow morning to see if it works:
 
 ```bash
-systemctl --user start gmaps-timeline-sync
-journalctl --user -u gmaps-timeline-sync
+sudo systemctl start gmaps-timeline-sync      # Home Manager: systemctl --user start ...
+journalctl -u gmaps-timeline-sync             # Home Manager: journalctl --user -u ...
 ```
 
-A user service runs only while you are logged in. For a server, permit it to run always: `loginctl enable-linger "$USER"`.
+The journal lists every phone that the backup knows, how many entries it has, and the date of the newest one. If your old phones show up there, you are looking at your diary again.
 
-## Without Nix modules
+From now on the service wakes up each day at about 05:30 (`systemctl list-timers gmaps-timeline-sync` shows when). On NixOS it has its own user and lives in `/var/lib/gmaps-timeline-sync`. In Home Manager it is yours and lives in `~/.local/state/gmaps-timeline-sync`. There it also runs only while you are logged in; on a server, `loginctl enable-linger "$USER"` lets it run always.
 
-With Nix, run the program with `nix run github:bogorad/gmaps-timeline-sync -- COMMAND`. Without Nix, build it with Go in a copy of this repository:
-
-```bash
-CGO_ENABLED=0 go build -o gmaps-timeline-sync .
-```
-
-For `places -method browser`, keep the files `gmaps-timeline-places` and `gmaps-timeline-login` beside the program, and install Node 24 and Chromium.
+**No Nix modules?** The program works on its own as well. Build it with `go build`, or let Nix run it for you, and call it from cron or anything else:
 
 ```bash
 gmaps-timeline-sync sync -credentials credentials.json -state-dir data
-gmaps-timeline-sync status -state-dir data
-gmaps-timeline-sync places -state-dir data -method api -api-key-file key.txt
-gmaps-timeline-sync export -state-dir data -format full -o Timeline-full.json
-gmaps-timeline-sync report -state-dir data
+gmaps-timeline-sync export -state-dir data -o Timeline-full.json
 ```
 
-| Command | What it does | Needs Google |
-| --- | --- | --- |
-| `sync` | Download, archive, and write the new data | Yes |
-| `status` | Show each device in the archive: model, number of entries, first and newest date | No |
-| `places` | Find names, addresses and categories of new places | Yes |
-| `export` | Make a full file from the archive | No |
-| `report` | Show the travel modes | No |
+## What happens at night
 
-The new data goes to `data/out`, or to the folder of `-out-dir`. All commands except `sync` need an archive, so run `sync` first.
+Each run asks Google for the complete backup, not only for a part of it. Before the program thinks about anything, it saves what came. This is the **archive**, and it is the reason why this project exists. It holds every phone, every trip, entries that you deleted, and even fields that nobody understands yet. If one day somebody finds out what they mean, you already have them. Something that is already in the archive is not saved again, so it grows slowly. And nothing is ever removed from it, also not when Google or the phone forgets it, for example because an automatic deletion of the Timeline is on.
 
-## Options
+So if you back up one directory of this whole story, make it the state directory.
 
-| Module option | Program option | Default | Meaning |
-| --- | --- | --- | --- |
-| `enable` | | `false` | Service and timer |
-| `package` | | this flake | The program |
-| `credentialsFile` | `-credentials` | *(necessary)* | Path of the credentials, outside the Nix store |
-| `credentialsEncrypted` | | `false` | The file comes from `systemd-creds encrypt` |
-| | `-state-dir` | the state directory | Archive, state, and cache of places |
-| `outputDir` | `-out-dir` | in the state directory | Folder for the files with new data |
-| `fullExport` | | `true` | Make `Timeline-full.json` in `outputDir` again after each run with new data |
-| `places` | `-method` | `null` | Names of places: `"api"`, `"browser"`, or `null` for off |
-| `placesApiKeyFile` | `-api-key-file` | `null` | Key for the Places API, outside the Nix store |
-| `startDate` | `-start` | `null` | First run: only data after this time. `null`: all data |
-| `mainDevices` | `-main-device` | `[ ]` | Start of the model names that have priority, see below |
-| `settle` | `-settle` | `"48h"` | Wait time for corrections of the phone |
-| `staleAfter` | `-stale-after` | `"168h"` | Report a failure when the newest data is older |
-| `onNewFile` | `-exec` | `null` | Program to start for each new file. The path of the file is its argument |
-| `onCalendar` | | `"*-*-* 05:30:00"` | Time of the daily run |
-| `randomizedDelaySec` | | `"20min"` | Random delay |
-| `user`, `group` | | own user | NixOS only. `onNewFile` runs as this user |
-| | `-format segments\|full\|sqlite` | `segments` | Export format |
-| | `-include-deleted` | off | Include entries marked deleted in an export |
-| | `-o FILE` | stdout | Write an export to a file |
-| | `-limit N` | `0` (all) | Maximum new place lookups |
-| | `-delay DURATION` | `50ms` api, `2.5s` browser | Delay between place lookups |
-| | `-monthly-limit N` | `4900` | Method `api`: maximum requests in one calendar month |
-| | `-browser PATH` | Chromium or Chrome on `PATH` | Method `browser`: the browser to start |
-| | `-api-key-file FILE` | necessary for `api` | Read the Places API key from this file |
-| | `-import-cache FILE` | none | Copy an arkenoi-format cache before resolving |
-| | login `--port PORT` | `9222`; a free port with `--start-browser` | Local Chromium CDP port |
-| | login `--email ADDRESS` | from Google | Address of the account |
-| | login `--android-id HEX` | random | Device number of 16 hexadecimal digits |
-| | login `--timeout MS` | `600000` | Wait time for each step in the browser |
-| | login `--start-browser PATH` | none | Start Chromium with a temporary profile |
-| | login `--out FILE` | one of `--out` or `--stdout` | Write credentials with mode `0600` |
-| | login `--stdout` | none | Write credentials to a non-terminal stream |
-| | login `--force` | off | Replace an existing credentials file |
-| | login `--oauth-token-file FILE` | browser sign-in | Read a token from another browser |
-| | login `--folsom-file FILE` | browser key page | Read a key from `FolsomKeyStore.pb` |
+Only then does the program ask: *what is new?* The answer goes into a small JSON file in the folder `out`, in the same format as the export of the phone (`semanticSegments`), so other programs can read it.
 
-## What it saves
+"New" needs a little care, because a phone changes its mind. A visit that is still going on looks shorter than it will be tomorrow. For this reason, entries wait until they are 48 hours older than the last backup of that phone. The first run gives you everything up to that point, back to the oldest entry, or only what came after `startDate` if you set it.
 
-The archive is the safe place for your data. **No rule and no option leaves something out of it:** all devices, trips, deleted entries, and fields that nobody knows yet. It holds each message of Google as it was sent. A message that the program cannot decrypt is kept encrypted. The daily files and the exports are made from it, and you can make them again at any time without Google.
+Your life with several phones is also in there. Normally you get the data of all of them. If two phones travelled with you and only one of them should tell the story, name it: with `mainDevices = [ "Pixel 9" ]`, the others only fill the hours about which the main phone knows nothing. And when you buy a new phone and restore the backup, the old entries come along, but they are not delivered a second time.
 
-| Export | Command | Content |
-| --- | --- | --- |
-| Phone format | `export -format segments` | All visits, activities, paths and trips, with `placeId`, `featureId`, place type, probability, and confirmed visits |
-| Full | `export -format full` | The same, plus names of places, `trips[]` and `movements[]` |
-| SQLite | `export -format sqlite` | Table `semantic_segment_table`, as on an Android phone (`odlh-storage.db`), with all columns that Google sends |
+Deleted entries and trips are not in the daily files. A trip changes until you are home again; you find trips in the full export.
 
-- `trips[]`: dates, destination, a description in one line, stops, kilometres for each travel mode, most important places, and the full GPS track.
-- `movements[]`: travel mode, speed, distance, duration, from place, to place, a description, and the GPS track.
-- Deleted entries are in the archive. An export has them only with `-include-deleted`.
-- `-main-device` has no effect on the archive and on the exports, only on the files with new data.
+## The whole story in one file
 
-Make a backup of the state directory. Google can delete old data, for example with the automatic deletion of the Timeline.
+After each run, the service also writes `Timeline-full.json`. The daily file is a page; this is the book. It is made only from the archive, so you can make it again at any time, without Google.
 
-## Names of places
+You find in it all visits, movements and paths, each visit with Google's exact place number, the kind of place, and how sure Google was. The program adds two chapters of its own. **`trips`** tells each journey with its dates, destination, a description in one line, the stops, the kilometres by means of transport, the places where you spent most time, and the GPS track. **`movements`** tells how you got from one place to the next: from where, to where, by what, how far, how fast, and along which track.
 
-The backup has no names, only the exact place number of Google for each visit. `places` finds the name, the address and the category for this number. It never guesses from coordinates.
+Sometimes the phone corrects itself and replaces an entry with a better one. The export then shows only the better one. An entry that just disappeared, without a replacement, stays in the book. If you want to see everything, also what you deleted and what was replaced, use `export -include-deleted`.
 
-- **`api`:** the Places API (New) of Google. Fast and official. It needs an API key, and Google can charge money for many places.
-- **`browser`:** opens the public page of each place in Chromium, slowly, one after the other. It needs no key. Thousands of places take many hours. An interrupted search continues later. It is your task to obey the terms of Google.
+If you do not need this file, set `fullExport = false`. The archive does not care.
 
-The program never asks Google two times for the same place:
+## Places get their names
 
-- A name, and also a final "no" (unknown or invalid number, or a page without a name), stays in the cache for all time.
-- A temporary failure (network, server error, CAPTCHA, quota, wrong key) is not saved. A later run tries the place again.
-- The cache is saved after each answer. One cache serves all devices and all runs, and both methods read it.
-- The cache has the format of `timeline-export`. `-import-cache FILE` copies the answers of an existing one.
+One thing is missing in the backup: names. Google sends a number for each place, not "the café at the corner". The number is exact, down to the building, so there is no reason to guess from coordinates. You only have to ask, and Google answers through its Places API.
 
-The method `api` counts its requests in each calendar month (Pacific time, as Google does) and stops before `-monthly-limit`, with exit status 0. The next month continues.
+For this you need an API key. Make a project in the Google Cloud console, switch on **Places API (New)**, create a key, and restrict it to this one API. Google wants a billing account for it, which sounds more expensive than it is: at the time of writing (December 2026), the first 5,000 searches of this kind in each month are free, and the program stops by itself at 4,900 (`-monthly-limit`). If you want to sleep even better, set a daily quota in the console too.
 
-If a place is closed, the full export says so in `placeBusinessStatus`. If the browser shows a different place for a number (merged or moved), the full export has `placeIdMatch: false`.
+Give the key to the service, again as a path outside the store:
 
-## Travel modes
-
-```bash
-gmaps-timeline-sync report -state-dir data           # kilometres, time and number for each mode
-gmaps-timeline-sync report -state-dir data -trips    # also for each trip
-gmaps-timeline-sync report -state-dir data -json     # for programs
+```nix
+{
+  services.gmaps-timeline-sync.placesApiKeyFile = "/run/secrets/places-api-key";
+}
 ```
 
-It also shows the longest journeys and movements with a speed that does not agree with their mode.
+From then on, visits have a name, an address, a town, a country and a category, and the export tells you when a place has closed. **Each place is asked about once in its life.** The answer stays, also when it is "there is no such place". Only when something went wrong on the way, such as a lost connection or a used-up quota, does the program try again in a later run.
 
-## How it finds new data
+This is the only moment when the program tells Google something: place numbers that came from Google in the first place. You should know that Google's terms limit how long you may keep names and addresses from this API. The program keeps them. Whether you want that is your decision; without a key, nothing is asked and nothing is kept.
 
-- **Each run downloads the full backup.** Blocks that are already in the archive are not saved again. A small state file holds device numbers, models, and dates. The first run without `-start` exports all data, from the oldest entry. The newest entries follow in a later run, see the next point.
-- **Corrections:** the phone still changes new entries. Data goes out when it is 48 hours older than the last backup of that device.
-- **More than one phone:** without `mainDevices`, you get the data of all devices. With `mainDevices = [ "Pixel 9" ]`, the other devices only fill the time in which the main devices have no data.
-- **A new phone** that restored the backup does not send the same data again.
-- **Deleted entries and trips** are not in the files with new data.
-- **`onNewFile` fails:** the state stays as it was, and the next run gives you the same data again. Your program must accept repeated data.
+## Passing the news on
 
-## Messages
-
-| Exit status | Message | What to do |
-| --- | --- | --- |
-| 0 | `nothing new` | Nothing |
-| 1 | `a new login is necessary` | [Log in](#log-in) again and replace the credentials |
-| 1 | `wrong key or new key epoch` | The same |
-| 1 | `backup has a missing newer block` | The download was not complete. Start it again. |
-| 1 | `the -exec program failed` | Correct the program of `onNewFile`. The next run gives the same data again. |
-| 1 | `no archived entries: run sync first` | Run `sync` |
-| 0 | `monthly limit of N requests is reached` | Nothing. The next month continues. |
-| 1 | `CAPTCHA`, `throttling` or `quota` | Google stopped the search for names. Try later, or use a longer `-delay`. |
-| 1 | `the API key is refused` | Check the key, and that the Places API (New) is on |
-| 1 | `N places are not resolved` | Temporary failures. A later run tries them again. |
-| 3 | `the phone has sent no backup since ...` | Look at the [backup setting](#before-you-start) on the phone |
-
-With status 3, new data was still written. The status only makes the problem visible.
-
-In the service, `onNewFile` runs first, and a failed search for names does not stop the delivery of new data.
-
-The log holds counts, dates, device models, and status codes. It never holds places, tokens, or keys.
-
-## Example: Dawarich
-
-Dawarich imports each file in its watched folder. The service runs as the user of Dawarich and moves the files there. The service can write only in its own folders, so name the watched folder:
+A folder with JSON files is nice, but you may want a map. Set `onNewFile`, and the service starts your program with the path of each new file:
 
 ```nix
 { pkgs, ... }:
 {
+  # The service can write only in its own folders. Name the one it needs.
   systemd.services.gmaps-timeline-sync.serviceConfig.ReadWritePaths = [
     "/var/lib/dawarich/imports/watched"
   ];
@@ -438,27 +243,76 @@ Dawarich imports each file in its watched folder. The service runs as the user o
 }
 ```
 
-Dawarich does not import a point two times when place and time are the same.
+This is how the data reaches [Dawarich](https://github.com/Freika/dawarich), a map of your life on your own server, and the program for which all this was written. The service runs as the user of Dawarich and drops each file into its watched folder.
 
-## How it works
+When your program ends with status 0, the news counts as delivered. When it fails, nothing is ticked off, and the next run brings the same data again. So your program must be able to see something twice. Dawarich can: it skips a point with the same place and time.
 
-1. The master token gives an access token for one hour or more.
-2. The program asks the Google service `GellerService/BatchSync` for the Timeline backup. It reads all pages. Google sends about 3.5 MB for each page.
-3. The backup has blocks of 1,024 rows for each device. The program checks that no new block is missing.
-4. It decrypts the blocks with AES-256-GCM and your key. Google sends only encrypted blocks. The program saves them in the archive before it applies a rule.
-5. It decodes visits, activities, and paths, applies the rules above, and writes the file with mode `0600`.
+The names of places and the full export come after the delivery. If one of them fails, the service shows a failure, but the news is not delivered twice.
 
-Trips are in the full export and not in the daily files, because Google changes them while they continue. Entries that you deleted on the phone are only in the archive.
+## When something goes wrong
 
-## Work of others
+Most days, the journal ends with `nothing new` or with a few numbers, and you never look. On the other days, the program would rather fail loudly than lose something quietly.
 
-- **[arkenoi/timeline-export](https://github.com/arkenoi/timeline-export)** by Alex Smirnoff (MIT) is the base of this project. It showed how to get the token, the key, and the backup without a phone, and what the fields mean. The download, the decoder, the login, the names of places, the trips and movements, and the report of travel modes here are ports of its code. It also has a second way that reads the data from an Android container. That way gives the same data, and it is not part of this project.
-- **[microG GmsCore](https://github.com/microg/GmsCore)** (Apache-2.0), [pull request 3331](https://github.com/microg/GmsCore/pull/3331): the description of the messages and of the encryption, on which `timeline-export` is based.
-- **[gpsoauth](https://github.com/simon-weber/gpsoauth)** (MIT): the exchange of the tokens.
-- **[Dawarich](https://github.com/Freika/dawarich)**: the reason for this project.
+**The phone fell silent.** After seven days without a new backup, the service fails with status 3 and tells you the date of the last one. Look at the backup switch on the phone. Whatever was new before that was still delivered.
 
-New here: the archive, the search for new data, the priority of devices, the checks for missing data, the Go program, and the NixOS and Home Manager modules.
+**The door is closed.** `a new login is necessary` or `wrong key or new key epoch` means that Google no longer accepts your credentials. This happens when you change your password, when you remove the device from your account, or when Google changes the key of the Timeline. Log in again and replace the file. Until then, there is nothing to renew: the master token has no end date, and the short-lived access tokens are fetched fresh in each run and never saved.
+
+**A page is missing.** `backup has a missing newer block` means that the download was not complete. Nothing was ticked off. Start the service again.
+
+**Your own program failed.** `the -exec program failed` is about `onNewFile`. Correct it, and the next run tries again.
+
+**The names stop.** At `monthly limit of N requests is reached`, just wait for the next month. If `the API key is refused`, check the key and that Places API (New) is on. If some places `are not resolved`, a later run asks again.
+
+Apart from status 3, every failure ends with status 1. Success is 0. The journal contains numbers, dates and phone models, but never a place, a token or a key.
+
+**And if you want it to end?** Delete the credentials, but do not stop there, because a copy would still work. Change your Google password, or remove the session at <https://myaccount.google.com/device-activity>. The archive is yours and stays.
+
+## All the switches
+
+You need only the first two. The others have sensible values.
+
+| Module | Program | Default | Meaning |
+| --- | --- | --- | --- |
+| `enable` | | `false` | Service and timer |
+| `credentialsFile` | `sync -credentials` | *necessary* | Path of the credentials, outside the Nix store |
+| `credentialsEncrypted` | | `false` | The file was made with `systemd-creds encrypt` |
+| `package` | | this flake | The program |
+| | `-state-dir` | *necessary* | Archive, state, and names of places. The modules set it. |
+| `outputDir` | `sync -out-dir` | `out` in the state directory | Folder for new data and the full export |
+| `startDate` | `sync -start` | none | First run: only data after this time, such as `2025-01-01T00:00:00Z` |
+| `mainDevices` | `sync -main-device` | none | Beginning of the model names that have priority |
+| `staleAfter` | `sync -stale-after` | `168h` | Fail when the newest data is older |
+| `onNewFile` | `sync -exec` | none | Program to start with each new file |
+| `fullExport` | `export -o` | `true` | Write `Timeline-full.json` after each run |
+| | `export -include-deleted` | off | Also deleted and replaced entries |
+| `placesApiKeyFile` | `places -api-key-file` | none | API key. Without it, no names |
+| | `places -monthly-limit` | `4900` | Most requests in one calendar month (Pacific time) |
+| `onCalendar` | | `*-*-* 05:30:00` | Time of the daily run |
+| `randomizedDelaySec` | | `20min` | Random delay |
+| `user`, `group` | | own user | NixOS only |
+
+If `outputDir` is in somebody's home directory, let the service run as that person, with `user` and `group`.
+
+The login has its own: `--start-browser PROGRAM` or `--port NUMBER`, `--out FILE` or `--stdout`, `--email ADDRESS`, and `--force`.
+
+## Behind the curtain
+
+For the curious: the master token is exchanged for an access token that lives for an hour or two. With it, the program calls the same service that Google's own software on the phone uses, `GellerService/BatchSync`, and reads page after page, about 3.5 MB each. Google does not say if pages are missing. But the entries come in numbered blocks of 1,024 for each phone, so the program can count, and it notices a gap.
+
+Each block is encrypted with AES-256-GCM. Google delivers it, but the key came to you on that second login page, and the decryption happens on your machine. Inside is a protobuf message for each visit, movement, path and trip.
+
+The main program is written in Go and uses only the standard library. The login is a single JavaScript file for Node 24, because it talks to a browser. All files are written with mode `0600`.
+
+## On whose shoulders
+
+This project did not find the way. It followed it.
+
+[**arkenoi/timeline-export**](https://github.com/arkenoi/timeline-export) by Alex Smirnoff (MIT) showed how to get the token, the key and the backup without a phone, and worked out what the fields mean. The download, the decoder, the login, the names of places, and the trips and movements here are ports of its Python code. It can also do things that this project leaves out on purpose: an SQLite database as on the phone, names of places through a browser without an API key, a report about your means of transport, and the way through a real Android system. If you need one of these, go there.
+
+It stands on the work of [**microG GmsCore**](https://github.com/microg/GmsCore) (Apache-2.0), where [pull request 3331](https://github.com/microg/GmsCore/pull/3331) describes the messages and the encryption. And [**gpsoauth**](https://github.com/simon-weber/gpsoauth) (MIT) shows how the tokens are exchanged.
+
+New here are the archive, the search for what is new, the rule for several phones, the check for missing pages, and the modules for NixOS and Home Manager.
 
 ## License
 
-[MIT](LICENSE).
+[MIT](LICENSE). Take it, and keep your diary.
