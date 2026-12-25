@@ -24,6 +24,7 @@ const (
 	placesFields      = "displayName,formattedAddress,addressComponents,primaryTypeDisplayName,types,businessStatus"
 	placesCountFile   = "places_api_requests.json"
 	maxPlaceFailures  = 5
+	maxUnclearStart   = 20
 	defaultMonthlyMax = 4900
 	// The places with an unclear answer, each with the month of its last try.
 	// The cache holds final answers only.
@@ -216,7 +217,14 @@ func resolvePlaces(stateDir, apiKeyFile string, monthlyLimit int, cache map[stri
 	}
 	client := &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	started := time.Now()
-	failures, inARow, unclearCount := 0, 0, 0
+	failures, inARow, unclearCount, answers := 0, 0, 0, 0
+	saveUnclear := func() error {
+		data, err := json.Marshal(unclear)
+		if err != nil {
+			return err
+		}
+		return writeAtomic(filepath.Join(stateDir, placesUnclearFile), data, 0600)
+	}
 	for index, item := range todo {
 		allowed, err := countRequest(stateDir, monthlyLimit)
 		if err != nil {
@@ -234,12 +242,14 @@ func resolvePlaces(stateDir, apiKeyFile string, monthlyLimit int, cache map[stri
 			// It concerns this place only, and costs a request: not each day.
 			unclearCount++
 			unclear[item.feature] = month
-			data, err := json.Marshal(unclear)
-			if err != nil {
-				return err
+			if answers == 0 && unclearCount == maxUnclearStart {
+				// Not one good answer: the request is wrong, not the places. Nothing is noted.
+				return fmt.Errorf("Places API stopped: the first %d answers are all unclear (HTTP 400)", unclearCount)
 			}
-			if err := writeAtomic(filepath.Join(stateDir, placesUnclearFile), data, 0600); err != nil {
-				return err
+			if answers > 0 {
+				if err := saveUnclear(); err != nil {
+					return err
+				}
 			}
 		} else if temporary != "" {
 			failures++
@@ -250,6 +260,7 @@ func resolvePlaces(stateDir, apiKeyFile string, monthlyLimit int, cache map[stri
 			}
 		} else {
 			inARow = 0
+			answers++
 			cache[item.feature] = record
 			if err := writePlaceCache(filepath.Join(stateDir, placeCacheFile), cache); err != nil {
 				return err
@@ -265,6 +276,9 @@ func resolvePlaces(stateDir, apiKeyFile string, monthlyLimit int, cache map[stri
 		}
 	}
 	if unclearCount > 0 {
+		if err := saveUnclear(); err != nil {
+			return err
+		}
 		fmt.Fprintf(stderr, "%d places had an unclear answer; they are tried again next month\n", unclearCount)
 	}
 	if failures > 0 {

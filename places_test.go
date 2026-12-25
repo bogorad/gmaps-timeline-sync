@@ -193,6 +193,26 @@ func TestPlacesUnclear400WaitsForTheNextMonth(t *testing.T) {
 	}
 }
 
+// A wrong request gives a 400 for each place. It must not use up the month or note the places.
+func TestPlacesStopsWhenEachAnswerIsUnclear(t *testing.T) {
+	rows := []segmentRow{}
+	answers := []placeAnswer{}
+	for number := 1; number <= maxUnclearStart+5; number++ {
+		rows = append(rows, placeVisit(uint64(number), number))
+	}
+	for range maxUnclearStart {
+		answers = append(answers, placeAnswer{400, `{"error":{"status":"INVALID_ARGUMENT","message":"something"}}`})
+	}
+	stateDir := archiveState(t, rows...)
+	asked := placesServer(t, answers...)
+	if status, logs := apiPlaces(t, stateDir); status != 1 || len(*asked) != maxUnclearStart || !strings.Contains(logs, "all unclear") {
+		t.Fatal(status, logs, len(*asked))
+	}
+	if status, _ := apiPlaces(t, stateDir); status != 0 || len(cacheOf(t, stateDir)) != maxUnclearStart+5 {
+		t.Fatal("the places were noted as unclear")
+	}
+}
+
 func TestPlacesStopsAfterFailuresInARow(t *testing.T) {
 	rows := []segmentRow{}
 	for number := 1; number <= 8; number++ {
