@@ -268,7 +268,7 @@ Most days, the journal ends with `nothing new` or with a few numbers, and you ne
 
 **Your own program failed.** `the -exec program failed` is about `onNewFile`. Correct it, and the next run tries again.
 
-**The names stop.** At `monthly limit of N requests is reached`, just wait for the next month. If `the API key is refused`, check the key and that Places API (New) is on. If some places `are not resolved`, a later run asks again.
+**The names stop.** At `monthly limit of N requests is reached`, just wait for the next month. If `the API key is refused`, check the key and that Places API (New) is on. If some places `are not resolved`, a later run asks again. And when Google gives `an unclear answer` about a place, the program leaves it alone until next month.
 
 Apart from status 3, every failure ends with status 1. Success is 0. The journal contains numbers, dates and phone models, but never a place, a token or a key.
 
