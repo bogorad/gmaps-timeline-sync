@@ -15,10 +15,8 @@ const usageText = `usage: gmaps-timeline-sync COMMAND [options]
 
 commands:
   sync    download, archive, and write the new data
-  status  show each device in the archive
   export  make a full file from the archive
   places  find names of new places
-  report  show the travel modes
 
 "gmaps-timeline-sync COMMAND -h" shows the options of a command.
 `
@@ -31,10 +29,8 @@ func main() {
 func run(args []string, stdout, stderr io.Writer) int {
 	commands := map[string]func([]string, io.Writer, io.Writer) int{
 		"sync":   runSync,
-		"status": runStatus,
 		"export": runExport,
 		"places": runPlaces,
-		"report": runReport,
 	}
 	if len(args) > 0 {
 		if command, ok := commands[args[0]]; ok {

@@ -103,7 +103,7 @@ func TestRunWritesFilesStateAndIsIdempotent(t *testing.T) {
 	if status != 0 {
 		t.Fatalf("first run returned status %d", status)
 	}
-	if !strings.Contains(stdout, "device model=MainPhone-1") || !strings.Contains(stdout, "output segments=1 devices=1") {
+	if !strings.Contains(stdout, "device database=1 model=MainPhone-1 entries=2") || !strings.Contains(stdout, "output segments=1 devices=1") {
 		t.Fatal("first run summary is wrong")
 	}
 	firstDate := time.Unix(startUnix, 0).UTC().Format("2006-01-02")

@@ -3,12 +3,13 @@ package main
 // Portions ported from https://github.com/arkenoi/timeline-export (MIT; see LICENSE.timeline-export).
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
 	"math"
+	"path/filepath"
 	"regexp"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -19,48 +20,30 @@ import (
 func runExport(args []string, stdout, stderr io.Writer) int {
 	flags := newFlags("export", stderr)
 	stateDir := flags.String("state-dir", "", "archive and state directory")
-	format := flags.String("format", "segments", "segments, full, or sqlite")
 	includeDeleted := flags.Bool("include-deleted", false, "include entries marked as deleted")
 	output := flags.String("o", "", "output file (default: standard output)")
 	if status, ok := parseFlags(flags, args, stateDir); !ok {
 		return status
 	}
-	if *format != "segments" && *format != "full" && *format != "sqlite" {
-		return fail(stderr, "format must be segments, full, or sqlite")
-	}
-	toStdout := *output == "" || *output == "-"
-	if *format == "sqlite" && toStdout {
-		return fail(stderr, "sqlite export needs -o FILE")
-	}
 	rows, err := readCurrent(*stateDir)
 	if err != nil {
 		return fail(stderr, err)
 	}
-	if *format == "sqlite" {
-		if !*includeDeleted {
-			rows = slices.DeleteFunc(rows, func(row segmentRow) bool { return row.Superseded || rowIsDeleted(row) })
-		}
-		if err := writeSQLite(*output, rows); err != nil {
-			return fail(stderr, err)
-		}
-		return 0
+	cache, err := readPlaceCache(filepath.Join(*stateDir, placeCacheFile))
+	if err != nil {
+		return fail(stderr, err)
 	}
 	segments, failed := exportSegments(rows, *includeDeleted)
-	warnUndecoded(stderr, failed)
-	document := map[string]any{"semanticSegments": segments}
-	if *format == "full" {
-		cache, err := loadPlaceCache(*stateDir)
-		if err != nil {
-			return fail(stderr, err)
-		}
-		document = buildFull(segments, cache)
+	if failed > 0 {
+		fmt.Fprintf(stderr, "warning: %d entries could not be decoded; they stay in the archive\n", failed)
 	}
+	document := buildFull(segments, cache)
 	data, err := json.MarshalIndent(document, "", "  ")
 	if err != nil {
 		return fail(stderr, "cannot encode export")
 	}
 	data = append(data, '\n')
-	if toStdout {
+	if *output == "" || *output == "-" {
 		_, err = stdout.Write(data)
 	} else {
 		err = writeAtomic(*output, data, 0600)
@@ -79,15 +62,6 @@ func exportSegments(rows []segmentRow, includeDeleted bool) ([]map[string]any, i
 		output = append(output, segment.Output)
 	}
 	return output, failed
-}
-
-func rowIsDeleted(row segmentRow) bool {
-	message, err := parseWire(row.Blob)
-	if err != nil {
-		return false
-	}
-	deleted, ok := uintField(message, 4)
-	return ok && deleted != 0
 }
 
 var postalFirst = regexp.MustCompile(`^([A-Za-z]{1,3}[- ]?)?(\d{3,6})\s+(.+)$`)
@@ -145,24 +119,6 @@ func timestamp(value any) time.Time {
 	parsed, _ := time.Parse(time.RFC3339Nano, text)
 	_, offset := parsed.Zone()
 	return parsed.In(time.FixedZone("", offset))
-}
-
-func numberValue(value any) float64 {
-	switch item := value.(type) {
-	case float64:
-		return item
-	case float32:
-		return float64(item)
-	case int:
-		return float64(item)
-	case uint64:
-		return float64(item)
-	case json.Number:
-		value, _ := item.Float64()
-		return value
-	default:
-		return 0
-	}
 }
 
 var decimalNumber = regexp.MustCompile(`-?\d+\.\d+`)
@@ -287,7 +243,7 @@ func buildFull(segments []map[string]any, cache map[string]map[string]any) map[s
 			if _, exists := kmByMode[mode]; !exists {
 				modeOrder = append(modeOrder, mode)
 			}
-			kmByMode[mode] += numberValue(item["distanceMeters"]) / 1000
+			kmByMode[mode] += meters(item) / 1000
 		}
 		totalKm := 0.0
 		for _, km := range kmByMode {
@@ -437,7 +393,7 @@ func buildMovements(activities, visits []map[string]any, visitIndex timeIndex, p
 		top := valueMap(activity["topCandidate"])
 		start, end := timestamp(activitySegment["startTime"]), timestamp(activitySegment["endTime"])
 		hours := end.Sub(start).Hours()
-		km := numberValue(activity["distanceMeters"]) / 1000
+		km := meters(activity) / 1000
 		// The origin is the last visit that began before the start, the
 		// destination the first one that began at the end or later.
 		var previous, next map[string]any
@@ -465,7 +421,7 @@ func buildMovements(activities, visits []map[string]any, visitIndex timeIndex, p
 		if mode == "" {
 			mode = "unknown"
 		}
-		description := fmt.Sprintf("%s · %s · %.1f km · %s → %s", formatMinutes(hours), modeShort(mode), km, firstNonEmpty(stringValue(from["name"]), "?"), firstNonEmpty(stringValue(to["name"]), "?"))
+		description := fmt.Sprintf("%s · %s · %.1f km · %s → %s", formatMinutes(hours), modeShort(mode), km, cmp.Or(stringValue(from["name"]), "?"), cmp.Or(stringValue(to["name"]), "?"))
 		movement := map[string]any{"startTime": activitySegment["startTime"], "endTime": activitySegment["endTime"], "mode": mode, "modeCode": top["typeCode"], "modeProbability": top["probability"], "distanceKm": round(km, 2), "durationMin": int(math.RoundToEven(hours * 60)), "speedKmh": round(func() float64 {
 			if hours > 0 {
 				return km / hours
@@ -553,32 +509,23 @@ func modeShort(mode string) string {
 	}
 }
 
-func firstNonEmpty(value, fallback string) string {
-	if value == "" {
-		return fallback
-	}
-	return value
-}
-
 // addPlace adds the name data of one place to a visit and returns the town.
+
 func addPlace(top, record map[string]any) string {
 	address := stringValue(record["address"])
 	parsed := parseLocation(address)
-	town := firstNonEmpty(stringValue(record["town"]), parsed["town"])
-	country := firstNonEmpty(stringValue(record["country"]), parsed["country"])
-	postalCode := firstNonEmpty(stringValue(record["postalCode"]), parsed["postalCode"])
+	town := cmp.Or(stringValue(record["town"]), parsed["town"])
+	country := cmp.Or(stringValue(record["country"]), parsed["country"])
+	postalCode := cmp.Or(stringValue(record["postalCode"]), parsed["postalCode"])
 	for key, value := range map[string]string{"placeName": stringValue(record["name"]), "placeAddress": address,
 		"placeCategory": stringValue(record["category"])} {
 		if value != "" {
 			top[key] = value
 		}
 	}
-	// A closed or moved place says so.
+	// A closed place says so.
 	if status := stringValue(record["businessStatus"]); status != "" && status != "OPERATIONAL" {
 		top["placeBusinessStatus"] = status
-	}
-	if match, ok := record["ftidMatch"].(bool); ok && !match && stringValue(record["name"]) != "" {
-		top["placeIdMatch"] = false
 	}
 	if town == "" && country == "" {
 		return town
@@ -599,4 +546,10 @@ func addPlace(top, record map[string]any) string {
 func stringValue(value any) string {
 	text, _ := value.(string)
 	return text
+}
+
+// meters gives the distance of an activity, 0 when it has none.
+func meters(activity map[string]any) float64 {
+	value, _ := activity["distanceMeters"].(float64)
+	return value
 }

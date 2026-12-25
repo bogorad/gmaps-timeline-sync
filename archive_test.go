@@ -289,7 +289,7 @@ func TestNewestSnapshotOfAnEntryWins(t *testing.T) {
 			t.Fatalf("order %v: the newest snapshot did not win", order)
 		}
 		now := time.Unix(100, 0).Add(30 * 24 * time.Hour)
-		result, err := prepareSegments(rows, rows, stateFile{}, time.Time{}, now, 48*time.Hour, nil)
+		result, err := prepareSegments(rows, rows, stateFile{}, time.Time{}, now, nil)
 		if err != nil || len(result.Output) != 0 {
 			t.Fatal("a deleted entry went out as new data", err, len(result.Output))
 		}

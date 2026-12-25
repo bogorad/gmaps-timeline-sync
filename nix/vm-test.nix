@@ -3,16 +3,6 @@ let
   state = "/var/lib/gmaps-timeline-sync";
   credentials = "/etc/gmaps-timeline-sync.json";
   keyFile = "/etc/gmaps-timeline-sync.places-key";
-  environment = {
-    GMAPS_TIMELINE_OAUTH_URL = "http://127.0.0.1:18080/auth";
-    GMAPS_TIMELINE_SYNC_URL = "http://127.0.0.1:18080/sync";
-    GMAPS_TIMELINE_PLACES_URL = "http://127.0.0.1:18080/places/";
-  };
-  # The test starts the services many times in a short time.
-  service = {
-    inherit environment;
-    unitConfig.StartLimitIntervalSec = 0;
-  };
 in
 pkgs.testers.runNixOSTest {
   name = "gmaps-timeline-sync";
@@ -21,7 +11,6 @@ pkgs.testers.runNixOSTest {
     services.gmaps-timeline-sync = {
       enable = true;
       credentialsFile = credentials;
-      places = "api";
       placesApiKeyFile = keyFile;
       # Fails one time, then records each delivery.
       onNewFile = pkgs.writeShellScript "first-failure" ''
@@ -32,8 +21,15 @@ pkgs.testers.runNixOSTest {
         echo "$1" >>${state}/delivered
       '';
     };
-    systemd.services.gmaps-timeline-sync = service;
-    systemd.services.gmaps-timeline-sync-places = service;
+    systemd.services.gmaps-timeline-sync = {
+      environment = {
+        GMAPS_TIMELINE_OAUTH_URL = "http://127.0.0.1:18080/auth";
+        GMAPS_TIMELINE_SYNC_URL = "http://127.0.0.1:18080/sync";
+        GMAPS_TIMELINE_PLACES_URL = "http://127.0.0.1:18080/places/";
+      };
+      # The test starts the service many times in a short time.
+      unitConfig.StartLimitIntervalSec = 0;
+    };
     environment.systemPackages = [ pkgs.curl ];
   };
   testScript = ''
@@ -41,10 +37,7 @@ pkgs.testers.runNixOSTest {
     import shlex
 
     sync = "systemctl start gmaps-timeline-sync.service"
-    units = "-u gmaps-timeline-sync.service -u gmaps-timeline-sync-places.service"
-
-    def idle():
-        machine.wait_until_fails("systemctl list-jobs --no-legend | grep gmaps-timeline >/dev/null")
+    journal = "journalctl -u gmaps-timeline-sync.service --no-pager"
 
     machine.wait_for_unit("multi-user.target")
 
@@ -71,46 +64,33 @@ pkgs.testers.runNixOSTest {
         machine.fail(sync)
         machine.succeed("test ! -e ${state}/state.json")
         machine.succeed("test -s ${state}/archive/index.json")
-        idle()
 
-    with subtest("the next run delivers, saves the state, and finds the names"):
-        machine.succeed(sync)
+    with subtest("a failed search for names comes after the delivery"):
+        machine.succeed("echo refused-key > ${keyFile}")
+        machine.fail(sync)
         machine.succeed("test -s ${state}/state.json")
         # The file of the failed run is gone.
         machine.succeed(new_files + "1")
         machine.succeed(delivered + "1")
-        idle()
-        machine.succeed("grep -q 'Synthetic Place' ${state}/out/Timeline-full.json")
+        machine.succeed("test -s ${state}/out/Timeline-full.json")
 
-    with subtest("a second run writes no new file"):
-        machine.succeed(sync)
-        idle()
-        machine.succeed(new_files + "1")
-        machine.succeed(delivered + "1")
-
-    with subtest("a failed search for names does not repeat the delivery"):
-        machine.succeed("rm ${state}/place_cache_api.json && echo refused-key > ${keyFile}")
-        machine.succeed(sync)
-        machine.wait_until_succeeds("systemctl is-failed gmaps-timeline-sync-places.service")
-        machine.succeed("test -s ${state}/state.json")
-        machine.succeed(sync)
-        idle()
-        machine.succeed(new_files + "1")
-        machine.succeed(delivered + "1")
+    with subtest("the next run does not repeat the delivery and finds the names"):
         machine.succeed(f"echo {api_key} > ${keyFile}")
+        machine.succeed(sync)
+        machine.succeed(new_files + "1")
+        machine.succeed(delivered + "1")
+        machine.succeed("grep -q 'Synthetic Place' ${state}/out/Timeline-full.json")
 
     with subtest("wrong credentials fail"):
         machine.succeed("sed -i 's/\"master_token\": \"/&wrong-/' ${credentials}")
         machine.fail(sync)
-        idle()
-        machine.succeed("journalctl -u gmaps-timeline-sync.service | grep 'new login is necessary' >/dev/null")
+        machine.succeed(journal + " | grep 'new login is necessary' >/dev/null")
 
     with subtest("secrets are not in the journal and not in the store"):
-        machine.fail(f"journalctl {units} --no-pager | grep -F -e {token} -e {api_key} -e 0123456789abcdef")
-        for name in ["gmaps-timeline-sync", "gmaps-timeline-sync-places"]:
-            unit = f"/etc/systemd/system/{name}.service"
-            runner = machine.succeed(f"grep -oP '^ExecStart=\\K\\S+' {unit}").strip()
-            machine.succeed(f"test -x {runner}")
-            machine.fail(f"grep -r -F -e {token} -e {api_key} {unit} {runner}")
+        machine.fail(journal + f" | grep -F -e {token} -e {api_key} -e 0123456789abcdef")
+        unit = "/etc/systemd/system/gmaps-timeline-sync.service"
+        runner = machine.succeed(f"grep -oP '^ExecStart=\\K\\S+' {unit}").strip()
+        machine.succeed(f"test -x {runner}")
+        machine.fail(f"grep -r -F -e {token} -e {api_key} {unit} {runner}")
   '';
 }

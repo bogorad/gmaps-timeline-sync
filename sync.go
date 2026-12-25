@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -30,10 +31,8 @@ func runSync(args []string, stdout, stderr io.Writer) int {
 	stateDir := flags.String("state-dir", "", "archive and state directory")
 	outDir := flags.String("out-dir", "", "directory for new data (default: STATE-DIR/out)")
 	startValue := flags.String("start", "", "first run: only data after this RFC3339 time")
-	settle := flags.Duration("settle", 48*time.Hour, "wait time for corrections of the phone")
 	staleAfter := flags.Duration("stale-after", 168*time.Hour, "exit with status 3 when the newest data is older")
 	execProgram := flags.String("exec", "", "run PROGRAM FILE after a new file is written")
-	rawDir := flags.String("raw", "", "also save the encrypted answers, as received, in this directory")
 	var mainDevices listFlag
 	flags.Var(&mainDevices, "main-device", "start of the model name of a device with priority (repeatable)")
 	if status, ok := parseFlags(flags, args, stateDir); !ok {
@@ -42,11 +41,8 @@ func runSync(args []string, stdout, stderr io.Writer) int {
 	if *credentialsPath == "" {
 		return fail(stderr, "sync needs -credentials FILE")
 	}
-	if *settle < 0 || *staleAfter < 0 {
-		return fail(stderr, "-settle and -stale-after must not be negative")
-	}
-	if *settle > maxSettle {
-		return fail(stderr, "-settle must not be more than 336h (14 days): older entries always go out")
+	if *staleAfter < 0 {
+		return fail(stderr, "-stale-after must not be negative")
 	}
 	var start time.Time
 	if *startValue != "" {
@@ -77,14 +73,6 @@ func runSync(args []string, stdout, stderr io.Writer) int {
 	}
 	received, downloadErr := download(ctx, token, key, now)
 	// Save what arrived before any rule, also after a failed download.
-	if *rawDir != "" {
-		for page, body := range received.Raw {
-			name := fmt.Sprintf("%s-page-%d.grpc", now.UTC().Format("20060102T150405Z"), page+1)
-			if err := writeAtomic(filepath.Join(*rawDir, name), body, 0600); err != nil {
-				return fail(stderr, err)
-			}
-		}
-	}
 	if len(received.Envelope) > 0 {
 		received.Archive = append(received.Archive, archiveObject{Data: received.Envelope, Envelope: true})
 	}
@@ -105,7 +93,7 @@ func runSync(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(stderr, err)
 	}
-	result, err := prepareSegments(downloadRows(received.Snapshots), archived, state, start, now, *settle, mainDevices)
+	result, err := prepareSegments(downloadRows(received.Snapshots), archived, state, start, now, mainDevices)
 	if err != nil {
 		return fail(stderr, err)
 	}
@@ -114,7 +102,7 @@ func runSync(args []string, stdout, stderr io.Writer) int {
 	if err := removeFailedOutput(failedExec); err != nil {
 		return fail(stderr, err)
 	}
-	printStats(stdout, result)
+	printDevices(stdout, archived, result)
 	if len(result.Output) == 0 {
 		fmt.Fprintln(stdout, "nothing new")
 	} else {
@@ -204,19 +192,40 @@ func outputDateRange(output []map[string]any) (string, string) {
 	return dates[0], dates[len(dates)-1]
 }
 
-func printStats(writer io.Writer, result runResult) {
-	ids := make([]uint64, 0, len(result.Stats))
-	for id := range result.Stats {
-		ids = append(ids, id)
+// printDevices shows each device of the archive, also one that Google no longer
+// sends, and what this run does with its entries.
+func printDevices(writer io.Writer, archived []segmentRow, result runResult) {
+	type device struct {
+		model         string
+		entries       int
+		first, newest int64
 	}
-	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
-	for _, id := range ids {
-		stats := result.Stats[id]
-		newest := "none"
-		if !stats.Newest.IsZero() {
-			newest = stats.Newest.UTC().Format(time.DateOnly)
+	devices := map[uint64]*device{}
+	ids := []uint64{}
+	for _, row := range archived {
+		item := devices[row.DatabaseID]
+		if item == nil {
+			item = &device{model: "unknown", first: row.Start}
+			devices[row.DatabaseID] = item
+			ids = append(ids, row.DatabaseID)
 		}
-		fmt.Fprintf(writer, "device model=%s segments=%d newest=%s new=%d held=%d\n", logModel(stats.Model), stats.Total, newest, stats.New, stats.Held)
+		if row.Model != "" {
+			item.model = strings.NewReplacer("\n", " ", "\r", " ").Replace(row.Model)
+		}
+		item.entries++
+		item.first = min(item.first, row.Start)
+		item.newest = max(item.newest, row.End)
 	}
-	fmt.Fprintf(writer, "output segments=%d devices=%d\n", len(result.Output), len(result.Stats))
+	slices.Sort(ids)
+	date := func(seconds int64) string { return time.Unix(seconds, 0).UTC().Format(time.DateOnly) }
+	for _, id := range ids {
+		item := devices[id]
+		var stats runStats
+		if found := result.Stats[id]; found != nil {
+			stats = *found
+		}
+		fmt.Fprintf(writer, "device database=%d model=%s entries=%d first=%s newest=%s new=%d held=%d\n",
+			id, item.model, item.entries, date(item.first), date(item.newest), stats.New, stats.Held)
+	}
+	fmt.Fprintf(writer, "output segments=%d devices=%d\n", len(result.Output), len(devices))
 }

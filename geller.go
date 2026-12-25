@@ -7,7 +7,6 @@ import (
 	"crypto/cipher"
 	"errors"
 	"fmt"
-	"math"
 	"strconv"
 	"strings"
 )
@@ -31,21 +30,12 @@ type segmentRow struct {
 	Version        int // age of the archive block, see readArchive
 	Superseded     bool
 	SnapshotTime   int64 // time of the snapshot of the device, field 8
-	Columns        []column
-}
-
-// column is one value of a row, as Google sent it.
-type column struct {
-	Name  string
-	Value any // int64, float64, bool, string, []byte, or nil
 }
 
 type syncResult struct {
 	Snapshots []snapshot
 	Blocks    map[uint64]map[int64]bool
 	Archive   []archiveObject
-	// Raw is the body of each answer as received.
-	Raw [][]byte
 	// Envelope is the answers without their elements.
 	Envelope []byte
 	Pages    int
@@ -310,18 +300,17 @@ func parseRow(data []byte, columns []string) (segmentRow, error) {
 		if index >= len(columns) || !ok {
 			continue
 		}
-		value, err := parseColumnValue(valueBytes)
+		// GellerValue{int=1, double=2, string=3, bytes=4, bool=5}
+		value, err := parseWire(valueBytes)
 		if err != nil {
-			return segmentRow{}, err
+			return segmentRow{}, fmt.Errorf("invalid external database value")
 		}
-		name := columns[index]
-		row.Columns = append(row.Columns, column{name, value})
-		number, isNumber := value.(int64)
-		switch name {
+		number, isNumber := uintField(value, 1)
+		switch columns[index] {
 		case "start_timestamp_seconds":
-			row.Start = number
+			row.Start = int64(number)
 		case "end_timestamp_seconds":
-			row.End = number
+			row.End = int64(number)
 		case "segment_type":
 			row.Type = int(number)
 		case "hierarchy_level":
@@ -329,35 +318,12 @@ func parseRow(data []byte, columns []string) (segmentRow, error) {
 				row.HierarchyLevel = int(number)
 			}
 		case "segment_id":
-			row.SegmentID, _ = value.(string)
+			row.SegmentID, _ = stringField(value, 3)
 		case "semantic_segment":
-			row.Blob, _ = value.([]byte)
+			row.Blob, _ = bytesField(value, 4)
 		}
 	}
 	return row, nil
-}
-
-func parseColumnValue(data []byte) (any, error) {
-	message, err := parseWire(data)
-	if err != nil {
-		return nil, fmt.Errorf("invalid external database value")
-	}
-	if value, ok := uintField(message, 1); ok {
-		return int64(value), nil
-	}
-	if bits, ok := fixed64Field(message, 2); ok {
-		return math.Float64frombits(bits), nil
-	}
-	if value, ok := stringField(message, 3); ok {
-		return value, nil
-	}
-	if value, ok := bytesField(message, 4); ok {
-		return value, nil
-	}
-	if value, ok := uintField(message, 5); ok {
-		return value != 0, nil
-	}
-	return nil, nil
 }
 
 func allDigits(value string) bool {

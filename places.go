@@ -9,43 +9,26 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 	_ "time/tzdata" // the monthly count uses the Pacific time of Google
 )
 
-// Each method has one cache, in the format of timeline-export: an object with
-// one record for each feature id. Both methods read both caches, so no place
-// is asked a second time.
-var placeCacheFiles = []string{"place_cache_browser.json", "place_cache_api.json"}
+// The cache is an object with one record for each feature id, in the format of
+// timeline-export. Only final answers are saved, so a place with a record is
+// never asked again.
+const placeCacheFile = "place_cache_api.json"
 
 const (
-	placesFields       = "displayName,formattedAddress,addressComponents,primaryTypeDisplayName,types,businessStatus"
-	placesCountFile    = "places_api_requests.json"
-	maxPlaceFailures   = 5
-	defaultMonthlyMax  = 4900
-	defaultAPIDelay    = 50 * time.Millisecond
-	browserProgramName = "gmaps-timeline-places"
+	placesFields      = "displayName,formattedAddress,addressComponents,primaryTypeDisplayName,types,businessStatus"
+	placesCountFile   = "places_api_requests.json"
+	maxPlaceFailures  = 5
+	defaultMonthlyMax = 4900
+	placesDelay       = 50 * time.Millisecond
 )
 
 var placesEndpoint = testEndpoint("GMAPS_TIMELINE_PLACES_URL", "https://places.googleapis.com/v1/places/")
-
-// answered tells whether a cache record is a final answer: a name, or the
-// certain knowledge that there is none. A temporary failure is not.
-func answered(record map[string]any) bool {
-	if record == nil {
-		return false
-	}
-	failure := stringValue(record["error"])
-	if stringValue(record["name"]) != "" || failure == "" || record["final"] == true {
-		return true
-	}
-	// Records of timeline-export have no "final" field.
-	return failure == "HTTP 404" || (failure == "HTTP 400" && namesPlaceID(stringValue(record["detail"])))
-}
 
 func namesPlaceID(text string) bool {
 	text = strings.ToLower(text)
@@ -75,29 +58,6 @@ func writePlaceCache(path string, cache map[string]map[string]any) error {
 	return writeAtomic(path, append(data, '\n'), 0600)
 }
 
-// loadPlaceCache joins both caches. An answer wins over a failure, and a name
-// wins over no name.
-func loadPlaceCache(stateDir string) (map[string]map[string]any, error) {
-	joined := map[string]map[string]any{}
-	for _, name := range placeCacheFiles {
-		cache, err := readPlaceCache(filepath.Join(stateDir, name))
-		if err != nil {
-			return nil, err
-		}
-		for feature, record := range cache {
-			old := joined[feature]
-			if stringValue(old["name"]) != "" && stringValue(record["name"]) == "" {
-				continue
-			}
-			if answered(old) && !answered(record) {
-				continue
-			}
-			joined[feature] = record
-		}
-	}
-	return joined, nil
-}
-
 type place struct{ feature, id string }
 
 // visitedPlaces gives each place of the visits once, in the order of the
@@ -117,89 +77,40 @@ func visitedPlaces(rows []segmentRow) []place {
 	return places
 }
 
-type placeOptions struct {
-	stateDir, apiKeyFile, browser string
-	limit, monthlyLimit           int
-	delay                         time.Duration
-}
-
 func runPlaces(args []string, stdout, stderr io.Writer) int {
 	flags := newFlags("places", stderr)
-	var options placeOptions
-	flags.StringVar(&options.stateDir, "state-dir", "", "archive and state directory")
-	method := flags.String("method", "", "api or browser")
-	flags.StringVar(&options.apiKeyFile, "api-key-file", "", "file with the Places API key (method api)")
-	flags.StringVar(&options.browser, "browser", "", "Chromium or Chrome program (method browser; default: search PATH)")
-	flags.IntVar(&options.limit, "limit", 0, "maximum new places in this run; 0 means all")
-	flags.IntVar(&options.monthlyLimit, "monthly-limit", defaultMonthlyMax, "maximum API requests in a calendar month")
-	flags.DurationVar(&options.delay, "delay", 0, "wait time between places (default: 50ms api, 2.5s browser)")
-	importCache := flags.String("import-cache", "", "copy the answers of an existing cache")
-	if status, ok := parseFlags(flags, args, &options.stateDir); !ok {
+	stateDir := flags.String("state-dir", "", "archive and state directory")
+	apiKeyFile := flags.String("api-key-file", "", "file with the Places API key")
+	monthlyLimit := flags.Int("monthly-limit", defaultMonthlyMax, "maximum API requests in a calendar month")
+	if status, ok := parseFlags(flags, args, stateDir); !ok {
 		return status
 	}
-	if *method != "api" && *method != "browser" {
-		return fail(stderr, "places needs -method api or -method browser")
+	if *monthlyLimit < 0 {
+		return fail(stderr, "-monthly-limit must not be negative")
 	}
-	if options.limit < 0 || options.monthlyLimit < 0 || options.delay < 0 {
-		return fail(stderr, "-limit, -monthly-limit and -delay must not be negative")
-	}
-	rows, err := readCurrent(options.stateDir)
+	rows, err := readCurrent(*stateDir)
 	if err != nil {
 		return fail(stderr, err)
 	}
-	cachePath := filepath.Join(options.stateDir, "place_cache_"+*method+".json")
-	if *importCache != "" {
-		if err := importPlaces(*importCache, cachePath); err != nil {
-			return fail(stderr, err)
-		}
-	}
-	known, err := loadPlaceCache(options.stateDir)
+	cache, err := readPlaceCache(filepath.Join(*stateDir, placeCacheFile))
 	if err != nil {
 		return fail(stderr, err)
 	}
 	places := visitedPlaces(rows)
 	todo := []place{}
 	for _, item := range places {
-		if !answered(known[item.feature]) {
+		if cache[item.feature] == nil {
 			todo = append(todo, item)
 		}
 	}
 	fmt.Fprintf(stderr, "%d distinct places; %d cached; %d to resolve\n", len(places), len(places)-len(todo), len(todo))
-	if options.limit > 0 && len(todo) > options.limit {
-		todo = todo[:options.limit]
-	}
 	if len(todo) == 0 {
 		return 0
 	}
-	if *method == "browser" {
-		err = resolveWithBrowser(options, cachePath, todo, stderr)
-	} else {
-		err = resolveWithAPI(options, cachePath, todo, stderr)
-	}
-	if err != nil {
+	if err := resolvePlaces(*stateDir, *apiKeyFile, *monthlyLimit, cache, todo, stderr); err != nil {
 		return fail(stderr, err)
 	}
 	return 0
-}
-
-func importPlaces(source, cachePath string) error {
-	if _, err := os.Stat(source); err != nil {
-		return fmt.Errorf("cannot read the imported cache")
-	}
-	imported, err := readPlaceCache(source)
-	if err != nil {
-		return err
-	}
-	cache, err := readPlaceCache(cachePath)
-	if err != nil {
-		return err
-	}
-	for feature, record := range imported {
-		if !answered(cache[feature]) && record != nil {
-			cache[feature] = record
-		}
-	}
-	return writePlaceCache(cachePath, cache)
 }
 
 type requestCount struct {
@@ -254,28 +165,22 @@ func readAPIKey(path string) (string, error) {
 	return key, nil
 }
 
-func resolveWithAPI(options placeOptions, cachePath string, todo []place, stderr io.Writer) error {
-	key, err := readAPIKey(options.apiKeyFile)
+// resolvePlaces asks each place one time and saves the cache after each answer.
+func resolvePlaces(stateDir, apiKeyFile string, monthlyLimit int, cache map[string]map[string]any, todo []place, stderr io.Writer) error {
+	key, err := readAPIKey(apiKeyFile)
 	if err != nil {
 		return err
-	}
-	cache, err := readPlaceCache(cachePath)
-	if err != nil {
-		return err
-	}
-	if options.delay == 0 {
-		options.delay = defaultAPIDelay
 	}
 	client := &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	started := time.Now()
 	failures, inARow := 0, 0
 	for index, item := range todo {
-		allowed, err := countRequest(options.stateDir, options.monthlyLimit)
+		allowed, err := countRequest(stateDir, monthlyLimit)
 		if err != nil {
 			return err
 		}
 		if !allowed {
-			fmt.Fprintf(stderr, "monthly limit of %d requests is reached; %d places remain for next month\n", options.monthlyLimit, len(todo)-index)
+			fmt.Fprintf(stderr, "monthly limit of %d requests is reached; %d places remain for next month\n", monthlyLimit, len(todo)-index)
 			break
 		}
 		record, temporary, err := requestPlace(client, item.id, key)
@@ -292,7 +197,7 @@ func resolveWithAPI(options placeOptions, cachePath string, todo []place, stderr
 		} else {
 			inARow = 0
 			cache[item.feature] = record
-			if err := writePlaceCache(cachePath, cache); err != nil {
+			if err := writePlaceCache(filepath.Join(stateDir, placeCacheFile), cache); err != nil {
 				return err
 			}
 		}
@@ -302,7 +207,7 @@ func resolveWithAPI(options placeOptions, cachePath string, todo []place, stderr
 		fmt.Fprintf(stderr, "resolved %d/%d (%d%%), elapsed %s, ETA ~%s, unresolved %d\n", done, len(todo), 100*done/len(todo),
 			time.Since(started).Round(time.Second), eta.Round(time.Second), failures)
 		if left > 0 {
-			time.Sleep(options.delay)
+			time.Sleep(placesDelay)
 		}
 	}
 	if failures > 0 {
@@ -337,7 +242,7 @@ func requestPlace(client *http.Client, placeID, key string) (map[string]any, str
 		}
 		return placeRecord(answer), "", nil
 	}
-	final := map[string]any{"name": nil, "error": fmt.Sprintf("HTTP %d", status), "final": true, "detail": string(body[:min(len(body), 200)])}
+	final := map[string]any{"name": nil, "error": fmt.Sprintf("HTTP %d", status), "detail": string(body[:min(len(body), 200)])}
 	text := strings.ToLower(string(body))
 	switch {
 	case strings.Contains(text, "captcha") || strings.Contains(text, "not a robot") || strings.Contains(text, "unusual traffic"):
@@ -395,59 +300,3 @@ func placeRecord(answer map[string]any) map[string]any {
 }
 
 func textOf(value any) any { return valueMap(value)["text"] }
-
-// findProgram looks next to this program, then on PATH.
-func findProgram(name string) (string, error) {
-	if executable, err := os.Executable(); err == nil {
-		candidate := filepath.Join(filepath.Dir(executable), name)
-		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
-			return candidate, nil
-		}
-	}
-	path, err := exec.LookPath(name)
-	if err != nil {
-		return "", fmt.Errorf("cannot find %s next to gmaps-timeline-sync or on PATH", name)
-	}
-	return path, nil
-}
-
-func findBrowser(chosen string) (string, error) {
-	if chosen != "" {
-		return chosen, nil
-	}
-	for _, name := range []string{"chromium", "chromium-browser", "google-chrome", "google-chrome-stable", "chrome"} {
-		if path, err := exec.LookPath(name); err == nil {
-			return path, nil
-		}
-	}
-	return "", fmt.Errorf("cannot find Chromium or Chrome; use -browser PATH")
-}
-
-// resolveWithBrowser starts gmaps-timeline-places, which saves each answer in
-// the cache.
-func resolveWithBrowser(options placeOptions, cachePath string, todo []place, stderr io.Writer) error {
-	program, err := findProgram(browserProgramName)
-	if err != nil {
-		return err
-	}
-	browser, err := findBrowser(options.browser)
-	if err != nil {
-		return err
-	}
-	arguments := []string{"--cache", cachePath, "--start-browser", browser,
-		"--consent-file", filepath.Join(options.stateDir, "consent_cookies.txt")}
-	if options.delay > 0 {
-		arguments = append(arguments, "--delay", strconv.FormatInt(options.delay.Milliseconds(), 10))
-	}
-	var features strings.Builder
-	for _, item := range todo {
-		features.WriteString(item.feature + "\n")
-	}
-	command := exec.Command(program, arguments...)
-	command.Stdin = strings.NewReader(features.String())
-	command.Stdout, command.Stderr = stderr, stderr
-	if err := command.Run(); err != nil {
-		return fmt.Errorf("the browser search for names stopped (%v)", err)
-	}
-	return nil
-}

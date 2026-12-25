@@ -15,37 +15,7 @@ let
     "/root/"
     "/run/user/"
   ];
-  browser = cfg.places == "browser";
-  scripts = pkgs.callPackage ./scripts.nix { inherit cfg stateDir outputDir; };
-
-  serviceConfig = {
-    Type = "oneshot";
-    User = cfg.user;
-    Group = cfg.group;
-    StateDirectory = "gmaps-timeline-sync";
-    StateDirectoryMode = "0700";
-    UMask = "0077";
-    NoNewPrivileges = true;
-    PrivateTmp = true;
-    PrivateDevices = true;
-    ProtectSystem = "strict";
-    # An output directory in a home stays visible and writable.
-    ProtectHome = if inHome then "read-only" else true;
-    # The state directory is writable without a line here.
-    ReadWritePaths = lib.optional (cfg.outputDir != null) cfg.outputDir;
-    ProtectKernelTunables = true;
-    ProtectKernelModules = true;
-    ProtectControlGroups = true;
-    RestrictAddressFamilies = [
-      "AF_UNIX"
-      "AF_INET"
-      "AF_INET6"
-    ];
-    RestrictNamespaces = true;
-    LockPersonality = true;
-    CapabilityBoundingSet = "";
-    AmbientCapabilities = "";
-  };
+  runner = pkgs.callPackage ./scripts.nix { inherit cfg stateDir outputDir; };
 in
 {
   options.services.gmaps-timeline-sync =
@@ -57,12 +27,12 @@ in
       user = lib.mkOption {
         type = lib.types.str;
         default = defaultName;
-        description = "User of the services and of onNewFile. Another name must be an existing user.";
+        description = "User of the service and of onNewFile. Another name must be an existing user.";
       };
       group = lib.mkOption {
         type = lib.types.str;
         default = defaultName;
-        description = "Group of the services. Another name must be an existing group.";
+        description = "Group of the service. Another name must be an existing group.";
       };
     };
 
@@ -92,33 +62,38 @@ in
     systemd.services.gmaps-timeline-sync = {
       description = "Download Google Maps Timeline backup";
       after = [ "network-online.target" ];
-      wants = [ "network-online.target" ] ++ lib.optional (cfg.places != null) common.placesUnit;
-      serviceConfig = serviceConfig // {
+      wants = [ "network-online.target" ];
+      serviceConfig = {
+        Type = "oneshot";
+        User = cfg.user;
+        Group = cfg.group;
+        StateDirectory = "gmaps-timeline-sync";
+        StateDirectoryMode = "0700";
+        UMask = "0077";
         LoadCredential = common.loadCredential;
         LoadCredentialEncrypted = common.loadCredentialEncrypted;
-        ExecStart = scripts.sync;
+        ExecStart = runner;
+        NoNewPrivileges = true;
+        PrivateTmp = true;
+        PrivateDevices = true;
+        ProtectSystem = "strict";
+        # An output directory in a home stays visible and writable.
+        ProtectHome = if inHome then "read-only" else true;
+        # The state directory is writable without a line here.
+        ReadWritePaths = lib.optional (cfg.outputDir != null) cfg.outputDir;
+        ProtectKernelTunables = true;
+        ProtectKernelModules = true;
+        ProtectControlGroups = true;
+        RestrictAddressFamilies = [
+          "AF_UNIX"
+          "AF_INET"
+          "AF_INET6"
+        ];
+        RestrictNamespaces = true;
+        LockPersonality = true;
+        CapabilityBoundingSet = "";
+        AmbientCapabilities = "";
       };
-    };
-
-    systemd.services.gmaps-timeline-sync-places = lib.mkIf (cfg.places != null) {
-      description = "Find the names of new places of the Google Maps Timeline";
-      after = [
-        "network-online.target"
-        "gmaps-timeline-sync.service"
-      ];
-      wants = [ "network-online.target" ];
-      environment = lib.optionalAttrs browser { HOME = stateDir; };
-      serviceConfig =
-        serviceConfig
-        // {
-          LoadCredential = common.placesCredential;
-          ExecStart = scripts.places;
-        }
-        // lib.optionalAttrs browser {
-          # The sandbox of Chromium needs namespaces.
-          RestrictNamespaces = false;
-          RestrictAddressFamilies = serviceConfig.RestrictAddressFamilies ++ [ "AF_NETLINK" ];
-        };
     };
 
     systemd.timers.gmaps-timeline-sync = {

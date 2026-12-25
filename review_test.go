@@ -5,13 +5,12 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 )
 
 // syncSetup serves one download with the given rows of a synthetic phone.
-func syncSetup(t *testing.T, rows ...segmentRow) (args []string, root string, frame []byte) {
+func syncSetup(t *testing.T, rows ...segmentRow) (args []string, root string) {
 	t.Helper()
 	setTestClock(t, time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC))
 	key := newTestKey(30)
@@ -20,7 +19,7 @@ func syncSetup(t *testing.T, rows ...segmentRow) (args []string, root string, fr
 	root = t.TempDir()
 	credentialsPath := writeCredentialsFile(t, root, credentialsForTest(key, "synthetic-email", "synthetic-android", "synthetic-master"))
 	args = []string{"sync", "-credentials", credentialsPath, "-state-dir", filepath.Join(root, "state"), "-out-dir", filepath.Join(root, "out")}
-	return args, root, grpcFrame(t, batchResponse(nil, element), false)
+	return args, root
 }
 
 func oldPath(id string, hours int) segmentRow {
@@ -28,29 +27,8 @@ func oldPath(id string, hours int) segmentRow {
 	return testRow(1, "SyntheticPhone", id, end-60, end, 3, pathBlob(end-60, end, intPtr(0), []uint64{0}, false))
 }
 
-func TestRawKeepsTheAnswersAsReceived(t *testing.T) {
-	args, root, frame := syncSetup(t, oldPath("old", 130), oldPath("new", 24))
-	commandOutput(t, append(args, "-raw", filepath.Join(root, "raw"))...)
-	files := outputFiles(t, filepath.Join(root, "raw"))
-	if len(files) != 1 || !strings.HasSuffix(files[0], "-page-1.grpc") {
-		t.Fatal("wrong raw files", files)
-	}
-	data, err := os.ReadFile(filepath.Join(root, "raw", files[0]))
-	if err != nil || !bytes.Equal(data, frame) {
-		t.Fatal("the raw file is not the answer", err)
-	}
-}
-
-func TestSettleAboveFourteenDaysIsRefused(t *testing.T) {
-	args, _, _ := syncSetup(t, oldPath("old", 130))
-	var output bytes.Buffer
-	if status := run(append(args, "-settle", "337h"), &output, &output); status != 1 || !strings.Contains(output.String(), "14 days") {
-		t.Fatal(status, output.String())
-	}
-}
-
 func TestFileOfAFailedProgramIsRemovedAtTheNextRun(t *testing.T) {
-	args, root, _ := syncSetup(t, oldPath("old", 130), oldPath("new", 24))
+	args, root := syncSetup(t, oldPath("old", 130), oldPath("new", 24))
 	program := filepath.Join(root, "program")
 	if err := os.WriteFile(program, []byte("#!/bin/sh\nexit 1\n"), 0700); err != nil {
 		t.Fatal(err)
@@ -73,11 +51,6 @@ func TestFileOfAFailedProgramIsRemovedAtTheNextRun(t *testing.T) {
 }
 
 func TestOutputDetailsAsInPython(t *testing.T) {
-	// Hours with a thousands separator.
-	stateDir := archiveState(t, testRow(1, "SyntheticPhone", "long", 0, 2000*3600, 2, activityBlob(0, 2000*3600, intPtr(0))))
-	if text := commandOutput(t, "report", "-state-dir", stateDir); !bytes.Contains(text, []byte(" 2,000 h in motion")) {
-		t.Fatalf("report: %s", text)
-	}
 	// A place without a town has the town null.
 	full := buildFull([]map[string]any{
 		{"startTime": "2025-01-01T00:00:00+00:00", "endTime": "2025-01-02T00:00:00+00:00", "trip": map[string]any{"name": "t"}},

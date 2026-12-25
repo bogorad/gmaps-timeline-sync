@@ -338,7 +338,7 @@ func TestNewPhoneDoesNotSendRestoredDataAgain(t *testing.T) {
 	// Google no longer sends the old phone; only the archive knows it.
 	copied := testRow(2, "NewPhone", "restored", end-60, end, 3, blob)
 	state := stateFile{"1": {SentUntil: time.Unix(end, 0).UTC().Format(time.RFC3339)}}
-	result, err := prepareSegments([]segmentRow{copied}, []segmentRow{old, copied}, state, time.Time{}, now, 48*time.Hour, nil)
+	result, err := prepareSegments([]segmentRow{copied}, []segmentRow{old, copied}, state, time.Time{}, now, nil)
 	if err != nil || len(result.Output) != 0 {
 		t.Fatal("a restored entry was sent again", err, len(result.Output))
 	}

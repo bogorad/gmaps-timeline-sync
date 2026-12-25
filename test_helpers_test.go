@@ -23,7 +23,7 @@ import (
 var testMainDevices = []string{"MainPhone"}
 
 func prepare(rows []segmentRow, state stateFile, start, now time.Time) (runResult, error) {
-	return prepareSegments(rows, nil, state, start, now, 48*time.Hour, testMainDevices)
+	return prepareSegments(rows, nil, state, start, now, testMainDevices)
 }
 
 const (

@@ -6,14 +6,19 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 )
 
-// maxSettle: an entry that is older than this always goes out.
-const maxSettle = 14 * 24 * time.Hour
+const (
+	// settleTime: the phone still changes newer entries.
+	settleTime = 48 * time.Hour
+	// maxWait: an entry that is older than this always goes out.
+	maxWait = 14 * 24 * time.Hour
+)
 
 type databaseState struct {
 	Model     string `json:"model"`
@@ -24,11 +29,8 @@ type databaseState struct {
 type stateFile map[string]databaseState
 
 type runStats struct {
-	Model  string
-	Total  int
-	Newest time.Time
-	New    int
-	Held   int
+	New  int
+	Held int
 }
 
 type runResult struct {
@@ -124,19 +126,12 @@ func checkMissingBlocks(blocks map[uint64]map[int64]bool, snapshots []snapshot, 
 	return warnings, nil
 }
 
-func isMainDevice(model string, prefixes []string) bool {
-	for _, prefix := range prefixes {
-		if strings.HasPrefix(model, prefix) {
-			return true
-		}
-	}
-	return false
-}
-
 // prepareSegments selects the new data of one run. rows is what Google sends
 // now; archived also has what it sent before.
-func prepareSegments(rows, archived []segmentRow, state stateFile, start, now time.Time, settle time.Duration, mainDevices []string) (runResult, error) {
-	isMain := func(model string) bool { return isMainDevice(model, mainDevices) }
+func prepareSegments(rows, archived []segmentRow, state stateFile, start, now time.Time, mainDevices []string) (runResult, error) {
+	isMain := func(model string) bool {
+		return slices.ContainsFunc(mainDevices, func(prefix string) bool { return strings.HasPrefix(model, prefix) })
+	}
 	if len(rows) == 0 {
 		return runResult{}, fmt.Errorf("download contained zero segments")
 	}
@@ -150,14 +145,8 @@ func prepareSegments(rows, archived []segmentRow, state stateFile, start, now ti
 		result.State[key] = value
 	}
 	for _, segment := range decoded {
-		stats := result.Stats[segment.DatabaseID]
-		if stats == nil {
-			stats = &runStats{Model: segment.Model}
-			result.Stats[segment.DatabaseID] = stats
-		}
-		stats.Total++
-		if segment.End.After(stats.Newest) {
-			stats.Newest = segment.End
+		if result.Stats[segment.DatabaseID] == nil {
+			result.Stats[segment.DatabaseID] = &runStats{}
 		}
 		if segment.End.After(result.Newest) {
 			result.Newest = segment.End
@@ -190,7 +179,7 @@ func prepareSegments(rows, archived []segmentRow, state stateFile, start, now ti
 		mainSpans[i] = span{segment.Start, segment.End}
 	}
 	mainTimes := newIntervals(mainSpans)
-	holdCutoff := now.Add(-maxSettle)
+	holdCutoff := now.Add(-maxWait)
 	byDatabase := map[uint64][]int{}
 	sentByDatabase := map[uint64]time.Time{}
 	for index, segment := range decoded {
@@ -211,10 +200,10 @@ func prepareSegments(rows, archived []segmentRow, state stateFile, start, now ti
 		sentByDatabase[databaseID] = sent
 	}
 	settledByDatabase := map[uint64]time.Time{}
-	minimumSettled := now.Add(-maxSettle)
+	minimumSettled := now.Add(-maxWait)
 	for databaseID, newest := range newestByDatabase {
-		settled := now.Add(-settle)
-		fromBackup := newest.Add(-settle)
+		settled := now.Add(-settleTime)
+		fromBackup := newest.Add(-settleTime)
 		if fromBackup.Before(settled) {
 			settled = fromBackup
 		}
@@ -225,8 +214,7 @@ func prepareSegments(rows, archived []segmentRow, state stateFile, start, now ti
 	}
 	byID := map[string][]int{}
 	for index, segment := range decoded {
-		key := segmentKey(index, segment)
-		byID[key] = append(byID[key], index)
+		byID[segment.ID] = append(byID[segment.ID], index)
 	}
 	blocked := map[string]bool{}
 	// The newest copy of an entry says whether it is deleted.
@@ -327,12 +315,10 @@ func prepareSegments(rows, archived []segmentRow, state stateFile, start, now ti
 				break
 			}
 			if len(mainDevices) > 0 && !isMain(segment.Model) && segment.End.After(newestMain) && segment.End.After(holdCutoff) {
-				if stats := result.Stats[databaseID]; stats != nil {
-					stats.Held += len(heldSegments(decoded, segments[position:], settled, newestMain, holdCutoff, isMain))
-				}
+				result.Stats[databaseID].Held += countHeld(decoded, segments[position:], settled, newestMain, holdCutoff, isMain)
 				break
 			}
-			idKey := segmentKey(index, segment)
+			idKey := segment.ID
 			winner, winnerOK := winners[idKey]
 			if blocked[idKey] || !winnerOK || winner != index {
 				currentSent = advanceSent(&value, currentSent, segment.End)
@@ -352,9 +338,7 @@ func prepareSegments(rows, archived []segmentRow, state stateFile, start, now ti
 				}
 			}
 			result.Output = append(result.Output, segment.Output)
-			if stats := result.Stats[databaseID]; stats != nil {
-				stats.New++
-			}
+			result.Stats[databaseID].New++
 			currentSent = advanceSent(&value, currentSent, segment.End)
 		}
 		result.State[key] = value
@@ -401,13 +385,6 @@ func hasUsableCoordinates(segment decodedSegment) bool {
 	}
 }
 
-func segmentKey(index int, segment decodedSegment) string {
-	if segment.ID != "" {
-		return segment.ID
-	}
-	return "\x00" + strconv.Itoa(index)
-}
-
 func advanceSent(value *databaseState, current, candidate time.Time) time.Time {
 	if candidate.After(current) {
 		value.SentUntil = candidate.UTC().Format(time.RFC3339Nano)
@@ -416,19 +393,19 @@ func advanceSent(value *databaseState, current, candidate time.Time) time.Time {
 	return current
 }
 
-// heldSegments counts the entries of another device that wait for the main one.
-func heldSegments(decoded []decodedSegment, indexes []int, settled, newestMain, holdCutoff time.Time, isMain func(string) bool) []int {
-	var held []int
+// countHeld counts the entries of another device that wait for the main one.
+func countHeld(decoded []decodedSegment, indexes []int, settled, newestMain, holdCutoff time.Time, isMain func(string) bool) int {
+	count := 0
 	for _, index := range indexes {
 		segment := decoded[index]
 		if segment.End.After(settled) {
 			break
 		}
 		if !isMain(segment.Model) && segment.End.After(newestMain) && segment.End.After(holdCutoff) {
-			held = append(held, index)
+			count++
 		}
 	}
-	return held
+	return count
 }
 
 func filterPath(path []map[string]any, times []time.Time, mains intervals) []map[string]any {
@@ -440,4 +417,13 @@ func filterPath(path []map[string]any, times []time.Time, mains intervals) []map
 		filtered = append(filtered, point)
 	}
 	return filtered
+}
+
+func rowIsDeleted(row segmentRow) bool {
+	message, err := parseWire(row.Blob)
+	if err != nil {
+		return false
+	}
+	deleted, ok := uintField(message, 4)
+	return ok && deleted != 0
 }

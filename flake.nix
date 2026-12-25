@@ -61,7 +61,6 @@
               cd ${./.}
               test -z "$(gofmt -l *.go)"
               node --check gmaps-timeline-login
-              node --check gmaps-timeline-places
               node --check tests/fake-google.mjs
               nixfmt --check flake.nix nix/*.nix
               touch $out
@@ -73,7 +72,7 @@
             }
             ''
               cd ${./.}
-              node --test login_test.mjs places_test.mjs
+              node --test login_test.mjs
               touch $out
             '';
         home = import ./nix/home-check.nix { inherit pkgs; };

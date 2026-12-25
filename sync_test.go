@@ -161,8 +161,8 @@ func TestDownloadPagingPlainGzipAndTrailer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("paging download failed: %v", err)
 	}
-	if result.Pages != 2 || requests.Load() != 2 {
-		t.Fatalf("paging count is wrong: pages=%d requests=%d", result.Pages, requests.Load())
+	if requests.Load() != 2 {
+		t.Fatalf("paging count is wrong: requests=%d", requests.Load())
 	}
 	if len(result.Snapshots) != 2 {
 		t.Fatalf("snapshot count is wrong: %d", len(result.Snapshots))

@@ -38,12 +38,6 @@
     description = "Model prefixes of devices with priority.";
   };
 
-  settle = lib.mkOption {
-    type = lib.types.str;
-    default = "48h";
-    description = "Wait time for corrections of the phone.";
-  };
-
   staleAfter = lib.mkOption {
     type = lib.types.str;
     default = "168h";
@@ -74,20 +68,9 @@
     description = "Make Timeline-full.json again after each run.";
   };
 
-  places = lib.mkOption {
-    type = lib.types.nullOr (
-      lib.types.enum [
-        "api"
-        "browser"
-      ]
-    );
-    default = null;
-    description = "Resolve place names with api, browser, or not at all.";
-  };
-
   placesApiKeyFile = lib.mkOption {
     type = lib.types.nullOr lib.types.str;
     default = null;
-    description = "Path to the Places API key for LoadCredential.";
+    description = "Path to a Places API key, outside the Nix store. With a key, the names of new places are found after each run.";
   };
 }

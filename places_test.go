@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -83,7 +82,7 @@ func keyFile(t *testing.T) string {
 func places(t *testing.T, stateDir string, extra ...string) (int, string) {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
-	args := append([]string{"places", "-state-dir", stateDir, "-delay", "1ns"}, extra...)
+	args := append([]string{"places", "-state-dir", stateDir}, extra...)
 	status := run(args, &stdout, &stderr)
 	logs := stdout.String() + stderr.String()
 	if strings.Contains(logs, "synthetic-api-key") || strings.Contains(logs, "ChIJ") || strings.Contains(logs, "0x000") {
@@ -94,12 +93,12 @@ func places(t *testing.T, stateDir string, extra ...string) (int, string) {
 
 func apiPlaces(t *testing.T, stateDir string, extra ...string) (int, string) {
 	t.Helper()
-	return places(t, stateDir, append([]string{"-method", "api", "-api-key-file", keyFile(t)}, extra...)...)
+	return places(t, stateDir, append([]string{"-api-key-file", keyFile(t)}, extra...)...)
 }
 
 func cacheOf(t *testing.T, stateDir string) map[string]map[string]any {
 	t.Helper()
-	cache, err := readPlaceCache(filepath.Join(stateDir, "place_cache_api.json"))
+	cache, err := readPlaceCache(filepath.Join(stateDir, placeCacheFile))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,14 +190,11 @@ func TestPlacesStopsAfterFailuresInARow(t *testing.T) {
 	}
 }
 
-func TestPlacesLimitAndMonthlyLimit(t *testing.T) {
+func TestPlacesMonthlyLimit(t *testing.T) {
 	stateDir := archiveState(t, placeVisit(1, 0), placeVisit(2, 1), placeVisit(3, 2), placeVisit(4, 3))
 	asked := placesServer(t)
 	// 07:30 UTC on the first day of January is still December in Pacific time.
 	setTestClock(t, time.Date(2027, 1, 1, 7, 30, 0, 0, time.UTC))
-	if status, _ := apiPlaces(t, stateDir, "-limit", "1", "-monthly-limit", "2"); status != 0 || len(*asked) != 1 {
-		t.Fatal("-limit was not obeyed")
-	}
 	status, logs := apiPlaces(t, stateDir, "-monthly-limit", "2")
 	if status != 0 || len(*asked) != 2 || !strings.Contains(logs, "monthly limit of 2 requests is reached; 2 places remain") {
 		t.Fatal(status, logs, len(*asked))
@@ -214,156 +210,12 @@ func TestPlacesLimitAndMonthlyLimit(t *testing.T) {
 	}
 }
 
-func TestPlacesImportsAnExistingCache(t *testing.T) {
-	stateDir := archiveState(t, placeVisit(1, 0), placeVisit(2, 1), placeVisit(3, 2))
-	// The form of timeline-export: a name, a final error, a temporary error.
-	source := filepath.Join(t.TempDir(), "cache.json")
-	data := fmt.Sprintf(`{%q:{"name":"One"},%q:{"error":"HTTP 404","detail":"NOT_FOUND"},%q:{"error":"HTTP 429"}}`, feature(1), feature(2), feature(3))
-	if err := os.WriteFile(source, []byte(data), 0600); err != nil {
-		t.Fatal(err)
-	}
-	asked := placesServer(t)
-	if status, logs := apiPlaces(t, stateDir, "-import-cache", source); status != 0 || len(*asked) != 1 {
-		t.Fatal(status, logs, len(*asked))
-	}
-	if cache := cacheOf(t, stateDir); cache[feature(1)]["name"] != "One" || cache[feature(3)]["name"] != "Sample" {
-		t.Fatal("import lost or kept the wrong records")
-	}
-	if status, _ := apiPlaces(t, stateDir, "-import-cache", source+".missing"); status != 1 {
-		t.Fatal("a missing import file was accepted")
-	}
-}
-
-func TestPlacesBothMethodsShareTheCache(t *testing.T) {
-	stateDir := archiveState(t, placeVisit(1, 0), placeVisit(2, 1), placeVisit(3, 2))
-	// A stand-in for gmaps-timeline-places that records what it gets.
-	bin := t.TempDir()
-	record := filepath.Join(t.TempDir(), "record")
-	script := "#!/bin/sh\n{ echo \"$@\"; cat; } >" + record + "\n"
-	if err := os.WriteFile(filepath.Join(bin, browserProgramName), []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	browserCache := fmt.Sprintf(`{%q:{"name":"One","ftidMatch":true}}`, feature(1))
-	if err := os.WriteFile(filepath.Join(stateDir, "place_cache_browser.json"), []byte(browserCache), 0600); err != nil {
-		t.Fatal(err)
-	}
-	asked := placesServer(t)
-	if status, _ := apiPlaces(t, stateDir, "-limit", "1"); status != 0 || len(*asked) != 1 {
-		t.Fatal("api asked a place that the browser answered")
-	}
-	if status, logs := places(t, stateDir, "-method", "browser", "-browser", "/bin/sample-chromium"); status != 0 {
-		t.Fatal(status, logs)
-	}
-	got, err := os.ReadFile(record)
-	if err != nil {
-		t.Fatal(err)
-	}
-	lines := strings.Split(strings.TrimSpace(string(got)), "\n")
-	if len(lines) != 2 || lines[1] != feature(3) {
-		t.Fatalf("the browser got the wrong places: %q", lines)
-	}
-	if !strings.Contains(lines[0], "--start-browser /bin/sample-chromium") || !strings.Contains(lines[0], "place_cache_browser.json") {
-		t.Fatal("wrong arguments: " + lines[0])
-	}
-}
-
-func TestSQLiteExportKeepsEveryRowOfEveryDevice(t *testing.T) {
-	// Two devices with the same row numbers 1 to 40 and different entries at the same
-	// times, so that a new number for one row meets the number of a later one.
-	stateDir := t.TempDir()
-	var objects []archiveObject
-	for database := uint64(1); database <= 2; database++ {
-		data := fieldString(1, "semantic_segment_table")
-		for _, name := range []string{"_id", "segment_id", "segment_type", "semantic_segment", "start_timestamp_seconds"} {
-			data = append(data, fieldString(4, name)...)
-		}
-		for number := range 40 {
-			id := number + 1
-			blob := pathBlob(int64(1000+number), int64(2000+number), intPtr(0), []uint64{0}, number == 0)
-			row := []byte{}
-			for _, value := range [][]byte{fieldVarint(1, uint64(id)), fieldString(3, fmt.Sprintf("%d-%d", database, number)),
-				fieldVarint(1, 3), fieldBytes(4, blob), fieldVarint(1, uint64(1000+number))} {
-				row = append(row, fieldBytes(1, value)...)
-			}
-			data = append(data, fieldBytes(5, row)...)
-		}
-		data = append(data, fieldVarint(6, database)...)
-		objects = append(objects, testObject(fmt.Sprint(database), database, data))
-	}
-	if err := writeArchive(stateDir, objects, time.Unix(1000, 0)); err != nil {
-		t.Fatal(err)
-	}
-	var document struct {
-		SemanticSegments []any `json:"semanticSegments"`
-	}
-	if err := json.Unmarshal(commandOutput(t, "export", "-state-dir", stateDir, "-include-deleted"), &document); err != nil {
-		t.Fatal(err)
-	}
-	out := filepath.Join(t.TempDir(), "odlh-storage.db")
-	commandOutput(t, "export", "-state-dir", stateDir, "-format", "sqlite", "-include-deleted", "-o", out)
-	db, err := sql.Open("sqlite", out)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	var rows, numbers, sources int
-	err = db.QueryRow("SELECT count(*), count(DISTINCT _id), count(DISTINCT database_id || ':' || source_id) FROM semantic_segment_table").Scan(&rows, &numbers, &sources)
-	if err != nil || len(document.SemanticSegments) != 80 || rows != 80 || numbers != 80 || sources != 80 {
-		t.Fatal("rows are lost", err, len(document.SemanticSegments), rows, numbers, sources)
-	}
-}
-
-func TestSQLiteExportKeepsAllColumns(t *testing.T) {
-	// Two devices with the same row number and a column that is not known.
-	object := func(database uint64, segment string) archiveObject {
-		data := fieldString(1, "semantic_segment_table")
-		for _, name := range []string{"_id", "segment_id", "semantic_segment", "fprint", "new_column"} {
-			data = append(data, fieldString(4, name)...)
-		}
-		row := []byte{}
-		for _, value := range [][]byte{fieldVarint(1, 7), fieldString(3, segment), fieldBytes(4, fieldVarint(9, 1)),
-			fieldVarint(1, uint64(math.MaxUint64)), fieldString(3, "kept")} {
-			row = append(row, fieldBytes(1, value)...)
-		}
-		data = append(data, fieldBytes(5, row)...)
-		data = append(data, fieldVarint(6, database)...)
-		return testObject(fmt.Sprint(database), database, data)
-	}
-	stateDir := t.TempDir()
-	if err := writeArchive(stateDir, []archiveObject{object(1, "a"), object(2, "b")}, time.Unix(1000, 0)); err != nil {
-		t.Fatal(err)
-	}
-	out := filepath.Join(t.TempDir(), "odlh-storage.db")
-	commandOutput(t, "export", "-state-dir", stateDir, "-format", "sqlite", "-o", out)
-	db, err := sql.Open("sqlite", out)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	var rows, devices, source int
-	var fprint int64
-	var added string
-	err = db.QueryRow("SELECT count(*), count(DISTINCT database_id), min(fprint), min(new_column), min(source_id) FROM semantic_segment_table").Scan(&rows, &devices, &fprint, &added, &source)
-	if err != nil || rows != 2 || devices != 2 || fprint != -1 || added != "kept" || source != 7 {
-		t.Fatal("wrong table", err, rows, devices, fprint, added, source)
-	}
-	info, err := os.Stat(out)
-	if err != nil || info.Mode().Perm() != 0600 {
-		t.Fatal("wrong mode")
-	}
-}
-
-func TestStatusAndCommandErrors(t *testing.T) {
-	stateDir := archiveState(t, placeVisit(1, 0), placeVisit(2, 30))
-	if got := string(commandOutput(t, "status", "-state-dir", stateDir)); got != "database=1 model=SyntheticPhone entries=2 first=2023-11-14 newest=2023-11-16\n" {
-		t.Fatalf("status: %q", got)
-	}
+func TestCommandErrors(t *testing.T) {
+	stateDir := archiveState(t, placeVisit(1, 0))
 	empty := t.TempDir()
 	for _, args := range [][]string{
-		{}, {"unknown"}, {"status"}, {"status", "-state-dir", empty}, {"export", "-state-dir", stateDir, "-format", "xml"},
-		{"export", "-state-dir", stateDir, "-format", "sqlite"}, {"places", "-state-dir", stateDir},
-		{"sync", "-state-dir", empty}, {"report", "-state-dir", stateDir, "extra"},
+		{}, {"unknown"}, {"export"}, {"export", "-state-dir", empty}, {"export", "-state-dir", stateDir, "extra"},
+		{"places", "-state-dir", stateDir}, {"sync", "-state-dir", empty},
 	} {
 		if status := run(args, io.Discard, io.Discard); status != 1 {
 			t.Errorf("%v: status %d", args, status)

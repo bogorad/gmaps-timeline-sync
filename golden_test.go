@@ -38,7 +38,7 @@ func goldenState(t *testing.T) string {
 			Start, End int64
 			Blob       string
 		}
-		Caches map[string]json.RawMessage
+		PlaceCache json.RawMessage `json:"placeCache"`
 	}
 	readTestData(t, "golden_input.json", &input)
 	rows := make([]segmentRow, 0, len(input.Rows))
@@ -50,10 +50,8 @@ func goldenState(t *testing.T) string {
 		rows = append(rows, testRow(1, "SyntheticPhone", row.ID, row.Start, row.End, row.Type, blob))
 	}
 	stateDir := t.TempDir()
-	for name, cache := range input.Caches {
-		if err := os.WriteFile(filepath.Join(stateDir, name), cache, 0600); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.WriteFile(filepath.Join(stateDir, placeCacheFile), input.PlaceCache, 0600); err != nil {
+		t.Fatal(err)
 	}
 	object := testObject("1;semantic_segment_table;1;1024", 1, snapshotBytes(1, "SyntheticPhone", rows))
 	if err := writeArchive(stateDir, []archiveObject{object}, time.Unix(1_800_000_000, 0)); err != nil {
@@ -109,7 +107,7 @@ func compareJSON(t *testing.T, golden string, actual map[string]any) {
 	}
 }
 
-func TestGoldenExportsAndReport(t *testing.T) {
+func TestGoldenExports(t *testing.T) {
 	// The output must not depend on the time zone of the machine.
 	zone, err := time.LoadLocation("Europe/Berlin")
 	if err != nil {
@@ -120,16 +118,20 @@ func TestGoldenExportsAndReport(t *testing.T) {
 	t.Cleanup(func() { time.Local = oldZone })
 	stateDir := goldenState(t)
 
-	compareJSON(t, "golden_segments.json", withoutAdded(t, decodeJSON(t, commandOutput(t, "export", "-state-dir", stateDir))))
-	compareJSON(t, "golden_segments_deleted.json",
-		withoutAdded(t, decodeJSON(t, commandOutput(t, "export", "-state-dir", stateDir, "-include-deleted"))))
-	compareJSON(t, "golden_full.json", withoutAdded(t, decodeJSON(t, commandOutput(t, "export", "-state-dir", stateDir, "-format", "full"))))
-
-	text := commandOutput(t, "report", "-state-dir", stateDir, "-trips")
-	if expected := readTestData(t, "golden_report.txt", nil); !bytes.Equal(text, expected) {
-		t.Fatalf("report differs:\n%s", text)
+	rows, err := readCurrent(stateDir)
+	if err != nil {
+		t.Fatal(err)
 	}
-	compareJSON(t, "golden_report.json", decodeJSON(t, commandOutput(t, "report", "-state-dir", stateDir, "-json")))
+	// The segments before the full export adds its records to them.
+	for golden, includeDeleted := range map[string]bool{"golden_segments.json": false, "golden_segments_deleted.json": true} {
+		segments, _ := exportSegments(rows, includeDeleted)
+		data, err := json.Marshal(map[string]any{"semanticSegments": segments})
+		if err != nil {
+			t.Fatal(err)
+		}
+		compareJSON(t, golden, withoutAdded(t, decodeJSON(t, data)))
+	}
+	compareJSON(t, "golden_full.json", withoutAdded(t, decodeJSON(t, commandOutput(t, "export", "-state-dir", stateDir))))
 }
 
 func TestGoldenAddressesAndComponents(t *testing.T) {

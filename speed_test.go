@@ -83,7 +83,7 @@ func speedState(t *testing.T, rows []segmentRow) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(stateDir, "place_cache_api.json"), data, 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(stateDir, placeCacheFile), data, 0600); err != nil {
 		t.Fatal(err)
 	}
 	return stateDir
@@ -102,18 +102,9 @@ func timed(t *testing.T, name string, work func()) {
 
 func TestSpeedOfFullExport(t *testing.T) {
 	stateDir := speedState(t, speedRows())
-	timed(t, "export -format full", func() {
-		if status := run([]string{"export", "-state-dir", stateDir, "-format", "full", "-o", filepath.Join(stateDir, "full.json")}, io.Discard, os.Stderr); status != 0 {
+	timed(t, "export", func() {
+		if status := run([]string{"export", "-state-dir", stateDir, "-o", filepath.Join(stateDir, "full.json")}, io.Discard, os.Stderr); status != 0 {
 			t.Fatal("export failed")
-		}
-	})
-}
-
-func TestSpeedOfReportWithTrips(t *testing.T) {
-	stateDir := speedState(t, speedRows())
-	timed(t, "report -trips", func() {
-		if status := run([]string{"report", "-state-dir", stateDir, "-trips"}, io.Discard, os.Stderr); status != 0 {
-			t.Fatal("report failed")
 		}
 	})
 }
@@ -128,7 +119,7 @@ func TestSpeedOfNewDataWithMainDevice(t *testing.T) {
 	}
 	now := speedStart.Add(speedSegments*10*time.Minute + 30*24*time.Hour)
 	timed(t, "new data with a main device", func() {
-		result, err := prepareSegments(rows, rows, stateFile{}, time.Time{}, now, 48*time.Hour, []string{"MainPhone"})
+		result, err := prepareSegments(rows, rows, stateFile{}, time.Time{}, now, []string{"MainPhone"})
 		if err != nil || len(result.Output) == 0 {
 			t.Fatal("no output", err)
 		}

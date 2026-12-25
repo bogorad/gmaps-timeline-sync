@@ -26,29 +26,22 @@ let
     );
 
   plain = evaluate { };
-  names = evaluate {
-    places = "browser";
+  inHome = evaluate {
+    placesApiKeyFile = "/etc/places-key";
     outputDir = "/home/example/timeline";
     user = "example";
   };
   wrongUser = evaluate { outputDir = "/home/example/timeline"; };
   service = config: config.systemd.services.gmaps-timeline-sync.serviceConfig;
-  search = config: config.systemd.services.gmaps-timeline-sync-places.serviceConfig;
 in
 assert failed plain == [ ];
-assert failed names == [ ];
+assert failed inHome == [ ];
 assert lib.length (failed wrongUser) == 1;
 assert (service plain).ProtectHome == true;
 assert (service plain).ReadWritePaths == [ ];
-assert !(plain.systemd.services ? gmaps-timeline-sync-places);
-assert (service names).ProtectHome == "read-only";
-assert (service names).ReadWritePaths == [ "/home/example/timeline" ];
-assert (service names).RestrictNamespaces;
-assert !(search names).RestrictNamespaces;
-assert lib.elem "gmaps-timeline-sync-places.service"
-  names.systemd.services.gmaps-timeline-sync.wants;
-assert lib.elem "gmaps-timeline-sync.service"
-  names.systemd.services.gmaps-timeline-sync-places.after;
+assert (service inHome).ProtectHome == "read-only";
+assert (service inHome).ReadWritePaths == [ "/home/example/timeline" ];
+assert lib.elem "places-api-key:/etc/places-key" (service inHome).LoadCredential;
 pkgs.runCommand "gmaps-timeline-sync-nixos-check" { } ''
-  printf '%s\n' ${(service plain).ExecStart} ${(search names).ExecStart} >$out
+  printf '%s\n' ${(service plain).ExecStart} ${(service inHome).ExecStart} >$out
 ''

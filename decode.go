@@ -327,9 +327,9 @@ func decodeActivity(message wireMessage) map[string]any {
 		}
 	}
 	if distance, ok := fixed32Field(activity, 3); ok {
-		value := float32FromBits(distance)
-		if !math.IsNaN(float64(value)) && value >= 0 && value < 1e8 {
-			result["distanceMeters"] = roundFloat(value, 2)
+		value := float64(math.Float32frombits(distance))
+		if !math.IsNaN(value) && value >= 0 && value < 1e8 {
+			result["distanceMeters"] = round(value, 2)
 		}
 	}
 	if top, ok, _ := nestedField(activity, 6); ok {
@@ -431,7 +431,7 @@ func packedVarints(message wireMessage, number int) []uint64 {
 // setProbability leaves out a value that is not a number: JSON has none.
 func setProbability(target map[string]any, message wireMessage, number int) {
 	bits, ok := fixed32Field(message, number)
-	value := float64(float32FromBits(bits))
+	value := float64(math.Float32frombits(bits))
 	if ok && !math.IsNaN(value) && !math.IsInf(value, 0) {
 		target["probability"] = round(value, 4)
 	}
@@ -451,12 +451,6 @@ func pointString(message wireMessage) (string, bool) {
 
 func coordinateString(lat, lon int32) string {
 	return fmt.Sprintf("%.7f°, %.7f°", float64(lat)/1e7, float64(lon)/1e7)
-}
-
-func float32FromBits(value uint32) float32 { return math.Float32frombits(value) }
-
-func roundFloat(value float32, digits int) float64 {
-	return round(float64(value), digits)
 }
 
 func semanticType(value uint64) string {

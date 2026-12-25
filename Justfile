@@ -8,7 +8,7 @@ build:
 
 test:
     go test ./...
-    node --test login_test.mjs places_test.mjs
+    node --test login_test.mjs
 
 fmt:
     gofmt -w *.go
