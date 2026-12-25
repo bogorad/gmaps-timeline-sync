@@ -4,9 +4,15 @@
 
 For years, Google Maps kept a diary for you: where you were, how you got there, how long you stayed. You could open it in a browser and leaf through your own past. Then, in 2024, the diary moved. The website lost it, and today the Timeline lives on your phone.
 
-Only one thing still leaves the phone: a backup. If you switch it on, the phone sends an encrypted copy to Google, and Google keeps it without being able to show it to you. To get your own history as a file, you have to pick up the phone, find the export button, and move the file yourself. Every time.
+Why would Google give away one of the richest collections of location data in the world? Officially, to give you more control over your data. But many people suspected another reason. That collection had become very popular with the police. Subpoenas and warrants kept arriving, some of them asking not about one suspect, but about everybody who had been near a certain place at a certain time. Google, so the speculation goes, got tired of it, and found the best possible way to refuse: *not to have the records in the first place*. As long as the diary was in the cloud, Google could read it, and so it could be made to hand it over. On your phone, Google cannot read it. What you do not have, nobody can demand from you.
 
-`gmaps-timeline-sync` does this for you. Each night it fetches the backup, decrypts it on your own machine, puts everything into an archive that never forgets, and writes down what is new since yesterday. You log in once. After that you can leave the phone in your pocket.
+If that was the reason, it was a good one, and your privacy won. But there is a price, and you are the one who pays it.
+
+The only original of your diary is now in your pocket, in a thing that falls into water, gets stolen, and is replaced every few years. If the phone is gone, one copy is left: the encrypted backup that the phone sends to Google, if you ever switched it on. Google keeps it without being able to read it. And that copy hangs on a single thread, your Google account. If the account is disabled or blocked one day, by mistake or by an algorithm that nobody can explain to you, the backup is behind a door that no longer opens. Phone gone, account gone, and fifteen years of your life are gone too. There is no one to call. Nobody else ever had them; that was the whole idea.
+
+You could protect yourself: pick up the phone, find the export button, move the file to a safe place. And do it again next week, and the week after. You will not do that. Nobody does.
+
+`gmaps-timeline-sync` does it for you. Each night it fetches the backup, decrypts it on your own machine, puts everything into an archive that never forgets, and writes down what is new since yesterday. You log in once. After that, your diary exists in a place that belongs to you, and neither a lost phone nor a closed account can take it away.
 
 This is the story of how to set it up, and of what happens afterwards.
 
