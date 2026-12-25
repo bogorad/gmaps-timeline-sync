@@ -34,7 +34,7 @@ nix run github:bogorad/gmaps-timeline-sync#gmaps-timeline-login -- \
 
 A browser window opens with a fresh, empty profile. Sign in to Google as you always do. If Google shows its terms, accept them. Then a second page appears and asks for your password again. This is not a mistake: the first page tells Google who you are, and the second one hands over the key that opens your Timeline. You type the password only into Google's own pages. The program never asks for it.
 
-When both are done, the browser closes, its profile is deleted, and `credentials.json` is on your disk, readable only by you. It holds four things: your address, a device number that the program made up, a *master token*, and the key.
+When both are done, the browser closes, its profile is deleted, and `credentials.json` is on your disk, readable only by you. Take your time, but not too much: the program waits ten minutes for each step. The file holds four things: your address, a device number that the program made up, a *master token*, and the key.
 
 > [!CAUTION]
 > **Treat this file like your Google password.** The master token opens much more of your account than the Timeline. Never put it into Git or into the Nix store without encryption.
@@ -174,11 +174,12 @@ journalctl -u gmaps-timeline-sync             # Home Manager: journalctl --user 
 
 The journal lists every phone that the backup knows, how many entries it has, and the date of the newest one. If your old phones show up there, you are looking at your diary again.
 
-From now on the service wakes up each day at about 05:30 (`systemctl list-timers gmaps-timeline-sync` shows when). On NixOS it has its own user and lives in `/var/lib/gmaps-timeline-sync`. In Home Manager it is yours and lives in `~/.local/state/gmaps-timeline-sync`. There it also runs only while you are logged in; on a server, `loginctl enable-linger "$USER"` lets it run always.
+From now on the service wakes up each day at about 05:30 (`systemctl list-timers gmaps-timeline-sync` shows when). On NixOS it has its own user and lives in `/var/lib/gmaps-timeline-sync`. Only root and that user can read the files there, so look at them with `sudo`, or let the service run as you with `user` and `group`. In Home Manager it is yours and lives in `~/.local/state/gmaps-timeline-sync`. There it also runs only while you are logged in; on a server, `loginctl enable-linger "$USER"` lets it run always.
 
-**No Nix modules?** The program works on its own as well. Build it with `go build`, or let Nix run it for you, and call it from cron or anything else:
+**No Nix modules?** The program works on its own as well. Build it with `go build`, or let Nix run it for you, and call it from cron or anything else. The login needs only Node 24:
 
 ```bash
+./gmaps-timeline-login --start-browser chromium --out credentials.json
 gmaps-timeline-sync sync -credentials credentials.json -state-dir data
 gmaps-timeline-sync export -state-dir data -o Timeline-full.json
 ```
@@ -191,19 +192,19 @@ So if you back up one directory of this whole story, make it the state directory
 
 Only then does the program ask: *what is new?* The answer goes into a small JSON file in the folder `out`, in the same format as the export of the phone (`semanticSegments`), so other programs can read it.
 
-"New" needs a little care, because a phone changes its mind. A visit that is still going on looks shorter than it will be tomorrow. For this reason, entries wait until they are 48 hours older than the last backup of that phone. The first run gives you everything up to that point, back to the oldest entry, or only what came after `startDate` if you set it.
+"New" needs a little care, because a phone changes its mind. A visit that is still going on looks shorter than it will be tomorrow. For this reason, entries wait until they are 48 hours older than the last backup of that phone. If no backup comes any more, they go out after 14 days anyway. The first run gives you everything up to that point, back to the oldest entry, or only what came after `startDate` if you set it.
 
-Your life with several phones is also in there. Normally you get the data of all of them. If two phones travelled with you and only one of them should tell the story, name it: with `mainDevices = [ "Pixel 9" ]`, the others only fill the hours about which the main phone knows nothing. And when you buy a new phone and restore the backup, the old entries come along, but they are not delivered a second time.
+Your life with several phones is also in there. Normally you get the data of all of them. If two phones travelled with you and only one of them should tell the story, name it: with `mainDevices = [ "Pixel 9" ]`, the others only fill the hours about which the main phone knows nothing. While the main phone is silent, the news of the others waits for it, but at most 14 days. And when you buy a new phone and restore the backup, the old entries come along, but they are not delivered a second time.
 
-Deleted entries and trips are not in the daily files. A trip changes until you are home again; you find trips in the full export.
+Deleted entries, trips and the names of places are not in the daily files. A trip changes until you are home again, and names come later. You find both in the full export.
 
 ## The whole story in one file
 
-After each run, the service also writes `Timeline-full.json`. The daily file is a page; this is the book. It is made only from the archive, so you can make it again at any time, without Google.
+After each successful run, the service also writes `Timeline-full.json`. The daily file is a page; this is the book. It is made only from the archive, so you can make it again at any time, without Google.
 
 You find in it all visits, movements and paths, each visit with Google's exact place number, the kind of place, and how sure Google was. The program adds two chapters of its own. **`trips`** tells each journey with its dates, destination, a description in one line, the stops, the kilometres by means of transport, the places where you spent most time, and the GPS track. **`movements`** tells how you got from one place to the next: from where, to where, by what, how far, how fast, and along which track.
 
-Sometimes the phone corrects itself and replaces an entry with a better one. The export then shows only the better one. An entry that just disappeared, without a replacement, stays in the book. If you want to see everything, also what you deleted and what was replaced, use `export -include-deleted`.
+Sometimes the phone corrects itself and replaces an entry with a better one. The export then shows only the better one. An entry that just disappeared, without another one in its place, stays in the book. If you want to see everything, use `export -include-deleted`: then you also get what you deleted (marked `"deleted": true`) and what was replaced (`"superseded": true`).
 
 If you do not need this file, set `fullExport = false`. The archive does not care.
 
@@ -221,7 +222,7 @@ Give the key to the service, again as a path outside the store:
 }
 ```
 
-From then on, visits have a name, an address, a town, a country and a category, and the export tells you when a place has closed. **Each place is asked about once in its life.** The answer stays, also when it is "there is no such place". Only when something went wrong on the way, such as a lost connection or a used-up quota, does the program try again in a later run.
+From then on, visits in the full export have a name, an address, a town, a country and a category, and the export tells you when a place has closed. **Each place is asked about once in its life.** The answer stays, also when it is "there is no such place". Only when something went wrong on the way, such as a lost connection or a used-up quota, does the program try again in a later run.
 
 This is the only moment when the program tells Google something: place numbers that came from Google in the first place. You should know that Google's terms limit how long you may keep names and addresses from this API. The program keeps them. Whether you want that is your decision; without a key, nothing is asked and nothing is kept.
 
@@ -287,7 +288,7 @@ You need only the first two. The others have sensible values.
 | `outputDir` | `sync -out-dir` | `out` in the state directory | Folder for new data and the full export |
 | `startDate` | `sync -start` | none | First run: only data after this time, such as `2025-01-01T00:00:00Z` |
 | `mainDevices` | `sync -main-device` | none | Beginning of the model names that have priority |
-| `staleAfter` | `sync -stale-after` | `168h` | Fail when the newest data is older |
+| `staleAfter` | `sync -stale-after` | `168h` | Fail when the newest data is older. In hours |
 | `onNewFile` | `sync -exec` | none | Program to start with each new file |
 | `fullExport` | `export -o` | `true` | Write `Timeline-full.json` after each run |
 | | `export -include-deleted` | off | Also deleted and replaced entries |
@@ -316,6 +317,8 @@ This project did not find the way. It followed it.
 [**arkenoi/timeline-export**](https://github.com/arkenoi/timeline-export) by Alex Smirnoff (MIT) showed how to get the token, the key and the backup without a phone, and worked out what the fields mean. The download, the decoder, the login, the names of places, and the trips and movements here are ports of its Python code. It can also do things that this project leaves out on purpose: an SQLite database as on the phone, names of places through a browser without an API key, a report about your means of transport, and the way through a real Android system. If you need one of these, go there.
 
 It stands on the work of [**microG GmsCore**](https://github.com/microg/GmsCore) (Apache-2.0), where [pull request 3331](https://github.com/microg/GmsCore/pull/3331) describes the messages and the encryption. And [**gpsoauth**](https://github.com/simon-weber/gpsoauth) (MIT) shows how the tokens are exchanged.
+
+One thing is told differently here: the numbers for means of transport. A ride by bus, train, tram or underground has its own name in this project, and is not a "passenger vehicle".
 
 New here are the archive, the search for what is new, the rule for several phones, the check for missing pages, and the modules for NixOS and Home Manager.
 
