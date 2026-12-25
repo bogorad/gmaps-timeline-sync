@@ -470,21 +470,18 @@ func semanticType(value uint64) string {
 	}
 }
 
+// activityNames names the type codes. odlh_export.py of timeline-export names
+// some of them wrong, for example it calls bus and train rides car rides. 31 and
+// 36 are probable, not certain.
+var activityNames = map[uint64]string{
+	0: "unknown", 2: "walking", 3: "cycling", 4: "in vehicle", 5: "flying", 6: "running",
+	7: "in bus", 8: "in train", 9: "in subway", 10: "in tram", 11: "in ferry",
+	29: "in passenger vehicle", 30: "motorcycling", 31: "sailing", 36: "in vehicle",
+}
+
 func activityType(value uint64) string {
-	switch value {
-	case 2:
-		return "walking"
-	case 6:
-		return "running"
-	case 11:
-		return "cycling"
-	case 29, 7, 8, 9, 30:
-		return "in passenger vehicle"
-	case 5:
-		return "flying"
-	case 0:
-		return "unknown"
-	default:
-		return "code_" + strconv.FormatUint(value, 10)
+	if name, ok := activityNames[value]; ok {
+		return name
 	}
+	return "code_" + strconv.FormatUint(value, 10)
 }

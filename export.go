@@ -494,19 +494,15 @@ func formatMinutes(hours float64) string {
 	return fmt.Sprintf("%d h %d min", minutes/60, minutes%60)
 }
 
+// shortModes are the words of the descriptions.
+var shortModes = map[string]string{
+	"walking": "on foot", "cycling": "bicycle", "flying": "air", "in passenger vehicle": "car",
+	"in vehicle": "road", "in bus": "bus", "in train": "train", "in subway": "underground",
+	"in tram": "tram", "in ferry": "ferry", "motorcycling": "motorcycle", "sailing": "boat",
+}
+
 func modeShort(mode string) string {
-	switch mode {
-	case "in passenger vehicle":
-		return "car"
-	case "flying":
-		return "air"
-	case "walking":
-		return "on foot"
-	case "cycling":
-		return "by bike"
-	default:
-		return mode
-	}
+	return cmp.Or(shortModes[mode], mode)
 }
 
 // addPlace adds the name data of one place to a visit and returns the town.

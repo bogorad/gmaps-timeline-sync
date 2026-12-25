@@ -147,3 +147,17 @@ func TestDecodeErrorThresholdIsOnePercent(t *testing.T) {
 		t.Fatal("more than one percent decode errors was accepted")
 	}
 }
+
+func TestActivityNamesAndShortWords(t *testing.T) {
+	for code, want := range map[uint64][2]string{
+		0: {"unknown", "unknown"}, 1: {"code_1", "code_1"}, 2: {"walking", "on foot"}, 3: {"cycling", "bicycle"},
+		4: {"in vehicle", "road"}, 5: {"flying", "air"}, 6: {"running", "running"}, 7: {"in bus", "bus"},
+		8: {"in train", "train"}, 9: {"in subway", "underground"}, 10: {"in tram", "tram"}, 11: {"in ferry", "ferry"},
+		29: {"in passenger vehicle", "car"}, 30: {"motorcycling", "motorcycle"}, 31: {"sailing", "boat"},
+		36: {"in vehicle", "road"}, 42: {"code_42", "code_42"},
+	} {
+		if name := activityType(code); name != want[0] || modeShort(name) != want[1] {
+			t.Errorf("code %d: %q, %q", code, name, modeShort(name))
+		}
+	}
+}
