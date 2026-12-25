@@ -32,7 +32,7 @@ nix run github:bogorad/gmaps-timeline-sync#gmaps-timeline-login -- \
   --start-browser chromium --out credentials.json
 ```
 
-A browser window opens with a fresh, empty profile. Sign in to Google as you always do. If Google shows its terms, accept them. Then a second page appears and asks for your password again. This is not a mistake: the first page tells Google who you are, and the second one hands over the key that opens your Timeline. You type the password only into Google's own pages. The program never asks for it.
+A browser window opens with a fresh, empty profile. Sign in to Google as you always do. If Google shows its terms, accept them. Then a second page appears and asks for your password again. This is not a mistake: the first page tells Google who you are, and the second one hands over the key that opens your Timeline. You type the password only into Google's own pages. The program never asks for it. Do this on a computer that only you use: while the browser is open, another user of the same machine could connect to it.
 
 When both are done, the browser closes, its profile is deleted, and `credentials.json` is on your disk, readable only by you. Take your time, but not too much: the program waits ten minutes for each step. The file holds four things: your address, a device number that the program made up, a *master token*, and the key.
 

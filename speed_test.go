@@ -10,8 +10,7 @@ import (
 	"time"
 )
 
-// The size of a real account. No step may need time that grows with the square
-// of it.
+// A large account. No step may need time that grows with the square of it.
 const (
 	speedSegments   = 62_000
 	speedActivities = 18_000

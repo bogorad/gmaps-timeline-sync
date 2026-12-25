@@ -160,8 +160,8 @@ export async function openBrowser({ port, startPath }) {
   };
   try {
     if (startPath) {
-      // Not --remote-debugging-port=0: with 0, Chromium tells each page that a program controls it
-      // (navigator.webdriver), and Google refuses the sign-in. Here a person signs in.
+      // A real port, not 0: with 0, Chromium reports itself as automated (navigator.webdriver).
+      // That is wrong here, because a person signs in by hand.
       port ||= await freePort();
       profile = fs.mkdtempSync(path.join(os.tmpdir(), 'gmaps-browser-'));
       child = spawn(startPath, [`--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check'], { stdio: 'ignore', detached: true });
