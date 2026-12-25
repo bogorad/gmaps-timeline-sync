@@ -86,6 +86,7 @@ func download(ctx context.Context, token string, key []byte, started time.Time) 
 			if err != nil {
 				return result, fmt.Errorf("download response is not valid protobuf")
 			}
+			result.Envelope = append(result.Envelope, envelopeOf(frame)...)
 			nextPage := collectResponse(message, key, &result)
 			if len(next) == 0 && len(nextPage) > 0 {
 				next = nextPage

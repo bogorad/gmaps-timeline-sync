@@ -55,16 +55,18 @@ type intervals struct {
 	ends   []time.Time // ends[i] is the latest end of the first i+1 starts
 }
 
-func newIntervals(segments []decodedSegment) intervals {
-	starts := make([]time.Time, len(segments))
-	for i, segment := range segments {
-		starts[i] = segment.Start
+type span struct{ start, end time.Time }
+
+func newIntervals(spans []span) intervals {
+	starts := make([]time.Time, len(spans))
+	for i, item := range spans {
+		starts[i] = item.start
 	}
-	result := intervals{starts: newTimeIndex(starts), ends: make([]time.Time, len(segments))}
+	result := intervals{starts: newTimeIndex(starts), ends: make([]time.Time, len(spans))}
 	latest := time.Time{}
 	for i, item := range result.starts.items {
-		if i == 0 || segments[item].End.After(latest) {
-			latest = segments[item].End
+		if i == 0 || spans[item].end.After(latest) {
+			latest = spans[item].end
 		}
 		result.ends[i] = latest
 	}

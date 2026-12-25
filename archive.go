@@ -24,6 +24,7 @@ type archiveIndexEntry struct {
 	Hash       string    `json:"hash"`
 	FirstSeen  time.Time `json:"first_seen"`
 	LastSeen   time.Time `json:"last_seen"`
+	Envelope   bool      `json:"envelope,omitempty"`
 }
 
 type archiveIndex struct {
@@ -48,7 +49,7 @@ func readArchiveIndex(stateDir string) (archiveIndex, error) {
 	return index, nil
 }
 
-func writeArchive(stateDir string, objects []archiveSnapshot, seen time.Time) error {
+func writeArchive(stateDir string, objects []archiveObject, seen time.Time) error {
 	if len(objects) == 0 {
 		return nil
 	}
@@ -85,7 +86,8 @@ func writeArchive(stateDir string, objects []archiveSnapshot, seen time.Time) er
 		}
 		known[key] = len(index.Entries)
 		index.Entries = append(index.Entries, archiveIndexEntry{ElementID: object.ElementID, DatabaseID: object.DatabaseID,
-			Model: object.Model, Hash: hash, FirstSeen: seen, LastSeen: seen})
+			Model: object.Model, Hash: hash, FirstSeen: seen, LastSeen: seen,
+			Envelope: object.Envelope})
 	}
 	data, err := json.MarshalIndent(index, "", "  ")
 	if err != nil {
@@ -101,30 +103,75 @@ type rowKey struct {
 
 // readArchive gives the newest version of each segment of each device, also of
 // segments that Google no longer sends. Row.Version grows with the age of the
-// block: a block that Google sent later is newer.
+// element: one that Google sent later is newer. An old entry that a new one of
+// the same device replaced is marked as superseded.
 func readArchive(stateDir string) ([]segmentRow, error) {
 	index, err := readArchiveIndex(stateDir)
 	if err != nil {
 		return nil, err
 	}
 	sort.SliceStable(index.Entries, func(i, j int) bool { return index.Entries[i].LastSeen.Before(index.Entries[j].LastSeen) })
-	rows := map[rowKey]segmentRow{}
+	newest := map[string]int{} // the newest version of each element
 	for version, entry := range index.Entries {
-		data, err := readArchiveObject(stateDir, entry.Hash)
+		newest[entry.ElementID] = version
+	}
+	rows := map[rowKey]segmentRow{}
+	// present has the entries of the newest versions: what Google last sent.
+	present := map[rowKey]bool{}
+	for version, entry := range index.Entries {
+		if entry.Envelope {
+			continue
+		}
+		element, err := readArchiveObject(stateDir, entry.Hash)
 		if err != nil {
 			return nil, err
 		}
-		// Objects that are not a segment table give no rows.
-		parsed, _ := parseSnapshot(data, -1)
-		for _, row := range parsed.Rows {
-			if row.DatabaseID == 0 {
-				row.DatabaseID = entry.DatabaseID
+		// Elements that cannot be read give no rows.
+		snapshots, _ := elementSnapshots(element)
+		for _, data := range snapshots {
+			parsed, _ := parseSnapshot(data, -1)
+			for _, row := range parsed.Rows {
+				if row.DatabaseID == 0 {
+					row.DatabaseID = entry.DatabaseID
+				}
+				row.Version = version
+				key := rowKey{row.DatabaseID, row.SegmentID}
+				rows[key] = row
+				if newest[entry.ElementID] == version {
+					present[key] = true
+				}
 			}
-			row.Version = version
-			rows[rowKey{row.DatabaseID, row.SegmentID}] = row
 		}
 	}
+	markSuperseded(rows, present)
 	return sortedRows(rows), nil
+}
+
+// markSuperseded marks an entry that is gone from the newest version of its
+// element, when an entry of the same device and kind that Google still sends
+// shares time with it. A gone entry without such a replacement stays: Google or
+// the phone deleted it, and the archive is there for this.
+func markSuperseded(rows map[rowKey]segmentRow, present map[rowKey]bool) {
+	type kind struct {
+		database uint64
+		segment  int
+	}
+	spans := map[kind][]span{}
+	for key := range present {
+		row := rows[key]
+		group := kind{row.DatabaseID, row.Type}
+		spans[group] = append(spans[group], span{time.Unix(row.Start, 0), time.Unix(row.End, 0)})
+	}
+	current := map[kind]intervals{}
+	for group, list := range spans {
+		current[group] = newIntervals(list)
+	}
+	for key, row := range rows {
+		if !present[key] && current[kind{row.DatabaseID, row.Type}].overlaps(time.Unix(row.Start, 0), time.Unix(row.End, 0)) {
+			row.Superseded = true
+			rows[key] = row
+		}
+	}
 }
 
 func readArchiveObject(stateDir, hash string) ([]byte, error) {
@@ -144,13 +191,26 @@ func readArchiveObject(stateDir, hash string) ([]byte, error) {
 	return data, nil
 }
 
+// newerCopy tells which of two entries with the same segment id counts: one
+// that is not replaced, then the newest snapshot of the phone, then the newest
+// block.
+func newerCopy(a, b segmentRow) bool {
+	if a.Superseded != b.Superseded {
+		return b.Superseded
+	}
+	if a.SnapshotTime != b.SnapshotTime {
+		return a.SnapshotTime > b.SnapshotTime
+	}
+	return a.Version >= b.Version
+}
+
 // currentView gives one version of each segment id. A copy that came with a
-// restored phone is one entry.
+// restored phone is one entry, with the deleted mark of the copy that counts.
 func currentView(rows []segmentRow) []segmentRow {
 	newest := map[rowKey]segmentRow{}
 	for _, row := range rows {
 		key := rowKey{segment: row.SegmentID}
-		if old, ok := newest[key]; !ok || row.Version >= old.Version {
+		if old, ok := newest[key]; !ok || newerCopy(row, old) {
 			newest[key] = row
 		}
 	}

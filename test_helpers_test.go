@@ -421,3 +421,11 @@ func outputFiles(t *testing.T, dir string) []string {
 	}
 	return result
 }
+
+// testObject is the archive object of an element with this snapshot.
+func testObject(elementID string, database uint64, snapshot []byte) archiveObject {
+	inner := fieldString(1, "type.googleapis.com/google.internal.ExternalDbSync")
+	inner = append(inner, fieldBytes(2, fieldBytes(3, snapshot))...)
+	element := append(fieldString(2, elementID), fieldBytes(3, inner)...)
+	return archiveObject{ElementID: elementID, DatabaseID: database, Data: element}
+}

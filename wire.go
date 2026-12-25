@@ -5,6 +5,7 @@ package main
 import (
 	"encoding/binary"
 	"fmt"
+	"slices"
 )
 
 type wireField struct {
@@ -35,51 +36,105 @@ func fieldBytes(number int, value []byte) []byte {
 
 func fieldString(number int, value string) []byte { return fieldBytes(number, []byte(value)) }
 
-func parseWire(data []byte) (wireMessage, error) {
-	out := wireMessage{}
+// rawField is one field of a message with its bytes as they are.
+type rawField struct {
+	number, wire int
+	whole        []byte // tag and value
+	value        []byte // content of a fixed or length-delimited field
+	varint       uint64
+}
+
+func rawFields(data []byte) ([]rawField, error) {
+	var fields []rawField
 	for pos := 0; pos < len(data); {
+		start := pos
 		tag, next, ok := readVarint(data, pos)
 		if !ok || tag < 8 {
 			return nil, fmt.Errorf("invalid protobuf tag")
 		}
 		pos = next
-		number := int(tag >> 3)
-		wire := int(tag & 7)
-		var value any
-		switch wire {
+		field := rawField{number: int(tag >> 3), wire: int(tag & 7)}
+		length := uint64(0)
+		switch field.wire {
 		case 0:
-			var n uint64
-			n, pos, ok = readVarint(data, pos)
+			field.varint, pos, ok = readVarint(data, pos)
 			if !ok {
 				return nil, fmt.Errorf("cut protobuf varint")
 			}
-			value = n
 		case 1:
-			if len(data)-pos < 8 {
-				return nil, fmt.Errorf("cut protobuf fixed64")
-			}
-			value = append([]byte(nil), data[pos:pos+8]...)
-			pos += 8
+			length = 8
 		case 2:
-			var length uint64
 			length, pos, ok = readVarint(data, pos)
-			if !ok || length > uint64(len(data)-pos) {
+			if !ok {
 				return nil, fmt.Errorf("cut protobuf bytes")
 			}
-			value = append([]byte(nil), data[pos:pos+int(length)]...)
-			pos += int(length)
 		case 5:
-			if len(data)-pos < 4 {
-				return nil, fmt.Errorf("cut protobuf fixed32")
-			}
-			value = append([]byte(nil), data[pos:pos+4]...)
-			pos += 4
+			length = 4
 		default:
 			return nil, fmt.Errorf("unsupported protobuf wire type")
 		}
-		out[number] = append(out[number], wireField{wire: wire, value: value})
+		if length > uint64(len(data)-pos) {
+			return nil, fmt.Errorf("cut protobuf field")
+		}
+		field.value = data[pos : pos+int(length)]
+		pos += int(length)
+		field.whole = data[start:pos]
+		fields = append(fields, field)
+	}
+	return fields, nil
+}
+
+func parseWire(data []byte) (wireMessage, error) {
+	fields, err := rawFields(data)
+	if err != nil {
+		return nil, err
+	}
+	out := wireMessage{}
+	for _, field := range fields {
+		var value any = field.varint
+		if field.wire != 0 {
+			value = field.value
+		}
+		out[field.number] = append(out[field.number], wireField{wire: field.wire, value: value})
 	}
 	return out, nil
+}
+
+// mapField returns the message with change applied to the content of each
+// length-delimited field of this number. All other bytes stay as they are.
+func mapField(data []byte, number int, change func([]byte) []byte) []byte {
+	fields, err := rawFields(data)
+	if err != nil {
+		return data
+	}
+	out := []byte{}
+	for _, field := range fields {
+		if field.number == number && field.wire == 2 {
+			out = append(out, fieldBytes(number, change(field.value))...)
+		} else {
+			out = append(out, field.whole...)
+		}
+	}
+	return out
+}
+
+// dropFields returns the message without the fields of these numbers.
+func dropFields(data []byte, numbers ...int) []byte {
+	fields, err := rawFields(data)
+	if err != nil {
+		return data
+	}
+	out := []byte{}
+	for _, field := range fields {
+		if !slices.Contains(numbers, field.number) {
+			out = append(out, field.whole...)
+		}
+	}
+	return out
+}
+
+func replaceField(data []byte, number int, value []byte) []byte {
+	return mapField(data, number, func([]byte) []byte { return value })
 }
 
 func readVarint(data []byte, pos int) (uint64, int, bool) {

@@ -21,6 +21,7 @@ type decodedSegment struct {
 	StartOff   *int
 	EndOff     *int
 	Deleted    bool
+	Superseded bool
 	Trip       bool
 	Output     map[string]any
 	PathTimes  []time.Time
@@ -43,11 +44,12 @@ func decodeAll(rows []segmentRow) ([]decodedSegment, int) {
 	return segments, failed
 }
 
-// selectSegments drops deleted entries and trips unless they are wanted.
+// selectSegments drops deleted and replaced entries and trips unless they are
+// wanted.
 func selectSegments(segments []decodedSegment, deleted, trips bool) []decodedSegment {
 	selected := make([]decodedSegment, 0, len(segments))
 	for _, segment := range segments {
-		if (deleted || !segment.Deleted) && (trips || !segment.Trip) {
+		if (deleted || (!segment.Deleted && !segment.Superseded)) && (trips || !segment.Trip) {
 			selected = append(selected, segment)
 		}
 	}
@@ -100,6 +102,7 @@ func decodeSegment(row segmentRow) (decodedSegment, error) {
 		DatabaseID: row.DatabaseID,
 		Model:      row.Model,
 		Deleted:    deleted != 0,
+		Superseded: row.Superseded,
 		StartOff:   startOff,
 		EndOff:     endOff,
 		Start:      sourceTime(startUnix, int(startNanos), startOffset),
@@ -125,6 +128,9 @@ func decodeSegment(row segmentRow) (decodedSegment, error) {
 		if value, ok := uintField(message, item.number); ok {
 			segment.Output[item.name] = value
 		}
+	}
+	if row.Superseded {
+		segment.Output["superseded"] = true
 	}
 	switch row.Type {
 	case 1:

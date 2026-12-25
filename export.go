@@ -37,7 +37,7 @@ func runExport(args []string, stdout, stderr io.Writer) int {
 	}
 	if *format == "sqlite" {
 		if !*includeDeleted {
-			rows = slices.DeleteFunc(rows, rowIsDeleted)
+			rows = slices.DeleteFunc(rows, func(row segmentRow) bool { return row.Superseded || rowIsDeleted(row) })
 		}
 		if err := writeSQLite(*output, rows); err != nil {
 			return fail(stderr, err)

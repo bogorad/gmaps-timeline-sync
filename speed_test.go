@@ -67,10 +67,10 @@ func skipTimes(blob []byte) []byte {
 func speedState(t *testing.T, rows []segmentRow) string {
 	t.Helper()
 	stateDir := t.TempDir()
-	var objects []archiveSnapshot
+	var objects []archiveObject
 	for first := 0; first < len(rows); first += 1024 {
 		block := rows[first:min(first+1024, len(rows))]
-		objects = append(objects, archiveSnapshot{ElementID: fmt.Sprintf("1;semantic_segment_table;%d;%d", first, first+1023), DatabaseID: 1, Data: snapshotBytes(1, "SyntheticPhone", block)})
+		objects = append(objects, testObject(fmt.Sprintf("1;semantic_segment_table;%d;%d", first, first+1023), 1, snapshotBytes(1, "SyntheticPhone", block)))
 	}
 	if err := writeArchive(stateDir, objects, speedStart); err != nil {
 		t.Fatal(err)

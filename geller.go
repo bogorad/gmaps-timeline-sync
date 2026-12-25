@@ -29,6 +29,8 @@ type segmentRow struct {
 	Block          int64
 	HierarchyLevel int // -1 when Google sends none
 	Version        int // age of the archive block, see readArchive
+	Superseded     bool
+	SnapshotTime   int64 // time of the snapshot of the device, field 8
 	Columns        []column
 }
 
@@ -41,18 +43,24 @@ type column struct {
 type syncResult struct {
 	Snapshots []snapshot
 	Blocks    map[uint64]map[int64]bool
-	Archive   []archiveSnapshot
-	Pages     int
+	Archive   []archiveObject
+	// Envelope is the answers without their elements.
+	Envelope []byte
+	Pages    int
 	// Err is the first problem of a message. The download continues, so that
 	// all data reaches the archive.
 	Err error
 }
 
-type archiveSnapshot struct {
+// archiveObject is one message for the archive: an element as Google sent it,
+// with the decrypted payload in place of the encrypted one, or the parts of the
+// answers around the elements (Envelope).
+type archiveObject struct {
 	ElementID  string
 	DatabaseID uint64
 	Model      string
 	Data       []byte
+	Envelope   bool
 }
 
 // collectResponse reads one answer and returns the token of the next page.
@@ -103,6 +111,7 @@ var errKey = errors.New("wrong key or new key epoch: a new login is necessary")
 func collectElement(elementBytes []byte, key []byte, result *syncResult) error {
 	element, err := parseWire(elementBytes)
 	if err != nil {
+		result.Archive = append(result.Archive, archiveObject{Data: elementBytes})
 		return fmt.Errorf("invalid gRPC element")
 	}
 	elementID, _ := stringField(element, 2)
@@ -118,60 +127,13 @@ func collectElement(elementBytes []byte, key []byte, result *syncResult) error {
 			result.Blocks[databaseID][block] = true
 		}
 	}
-	payload, ok := bytesField(element, 3)
-	if !ok {
-		return nil
+	object := archiveObject{ElementID: elementID, DatabaseID: databaseID}
+	object.Data, err = openElement(elementBytes, key)
+	snapshots, snapshotErr := elementSnapshots(object.Data)
+	if err == nil {
+		err = snapshotErr
 	}
-	// keep archives a message that holds no database snapshot, as it is.
-	keep := func(data []byte) {
-		result.Archive = append(result.Archive, archiveSnapshot{ElementID: elementID, DatabaseID: databaseID, Data: data})
-	}
-	outer, err := parseWire(payload)
-	if err != nil {
-		keep(payload)
-		return fmt.Errorf("invalid encrypted element")
-	}
-	typeURL, _ := stringField(outer, 1)
-	value, _ := bytesField(outer, 2)
-	if strings.Contains(typeURL, "GellerE2eeElement") {
-		encrypted, err := parseWire(value)
-		if err != nil {
-			keep(payload)
-			return fmt.Errorf("invalid encrypted element")
-		}
-		blob, _ := bytesField(encrypted, 1)
-		plain, err := decrypt(blob, key)
-		if err != nil {
-			keep(payload)
-			return errKey
-		}
-		payload = plain
-		inner, err := parseWire(plain)
-		if err != nil {
-			keep(payload)
-			return errKey
-		}
-		typeURL, _ = stringField(inner, 1)
-		value, _ = bytesField(inner, 2)
-	}
-	if !strings.Contains(typeURL, "ExternalDbSync") {
-		keep(payload)
-		return nil
-	}
-	sync, err := parseWire(value)
-	if err != nil {
-		keep(payload)
-		return fmt.Errorf("invalid external database data")
-	}
-	if len(sync[3]) == 0 {
-		keep(payload)
-	}
-	for _, field := range sync[3] {
-		data, ok := field.value.([]byte)
-		if !ok || field.wire != 2 {
-			keep(payload)
-			continue
-		}
+	for _, data := range snapshots {
 		parsed, parseErr := parseSnapshot(data, block)
 		if parsed.DatabaseID == 0 {
 			parsed.DatabaseID = databaseID
@@ -179,13 +141,105 @@ func collectElement(elementBytes []byte, key []byte, result *syncResult) error {
 				parsed.Rows[i].DatabaseID = databaseID
 			}
 		}
-		result.Archive = append(result.Archive, archiveSnapshot{ElementID: elementID, DatabaseID: parsed.DatabaseID, Model: parsed.Model, Data: data})
+		object.DatabaseID, object.Model = parsed.DatabaseID, parsed.Model
 		result.Snapshots = append(result.Snapshots, parsed)
-		if parseErr != nil {
+		if err == nil {
 			err = parseErr
 		}
 	}
+	result.Archive = append(result.Archive, object)
 	return err
+}
+
+// The payload of an element (field 3) is a GellerAny{typeUrl=1, value=2}. The
+// value of an encrypted one is a GellerE2eeElement, whose field 1 is the
+// encrypted GellerAny.
+
+// openElement puts the decrypted bytes in the place of the encrypted ones and
+// changes nothing else. On a failure it returns the element as it came.
+func openElement(element, key []byte) ([]byte, error) {
+	message, err := parseWire(element)
+	if err != nil {
+		return element, fmt.Errorf("invalid gRPC element")
+	}
+	payload, ok := bytesField(message, 3)
+	if !ok {
+		return element, nil
+	}
+	typeURL, value, err := readAny(payload)
+	if err != nil {
+		return element, fmt.Errorf("invalid encrypted element")
+	}
+	if !strings.Contains(typeURL, "GellerE2eeElement") {
+		return element, nil
+	}
+	encrypted, err := parseWire(value)
+	if err != nil {
+		return element, fmt.Errorf("invalid encrypted element")
+	}
+	blob, _ := bytesField(encrypted, 1)
+	plain, err := decrypt(blob, key)
+	if err != nil {
+		return element, errKey
+	}
+	value = replaceField(value, 1, plain)
+	return replaceField(element, 3, replaceField(payload, 2, value)), nil
+}
+
+func readAny(data []byte) (typeURL string, value []byte, err error) {
+	message, err := parseWire(data)
+	if err != nil {
+		return "", nil, err
+	}
+	typeURL, _ = stringField(message, 1)
+	value, _ = bytesField(message, 2)
+	return typeURL, value, nil
+}
+
+// elementSnapshots gives the database snapshots of an opened element. Other
+// elements have none.
+func elementSnapshots(element []byte) ([][]byte, error) {
+	message, err := parseWire(element)
+	if err != nil {
+		return nil, fmt.Errorf("invalid gRPC element")
+	}
+	payload, ok := bytesField(message, 3)
+	if !ok {
+		return nil, nil
+	}
+	typeURL, value, err := readAny(payload)
+	if err == nil && strings.Contains(typeURL, "GellerE2eeElement") {
+		var encrypted wireMessage
+		if encrypted, err = parseWire(value); err == nil {
+			plain, _ := bytesField(encrypted, 1)
+			typeURL, value, err = readAny(plain)
+		}
+	}
+	if err != nil {
+		return nil, fmt.Errorf("invalid element payload")
+	}
+	if !strings.Contains(typeURL, "ExternalDbSync") {
+		return nil, nil
+	}
+	sync, err := parseWire(value)
+	if err != nil {
+		return nil, fmt.Errorf("invalid external database data")
+	}
+	var snapshots [][]byte
+	for _, field := range sync[3] {
+		if data, ok := field.value.([]byte); ok {
+			snapshots = append(snapshots, data)
+		}
+	}
+	return snapshots, nil
+}
+
+// envelopeOf gives an answer without its elements: BatchSyncResponse{items=1},
+// SyncResponseItem{syncResult=2}, SyncResult{mutations=5, results=6}.
+func envelopeOf(answer []byte) []byte {
+	return mapField(answer, 1, func(item []byte) []byte {
+		return mapField(item, 2, func(result []byte) []byte { return dropFields(result, 5, 6) })
+	})
 }
 
 func decrypt(blob, key []byte) ([]byte, error) {
@@ -217,6 +271,7 @@ func parseSnapshot(data []byte, block int64) (snapshot, error) {
 	table, _ := stringField(message, 1)
 	databaseID, _ := uintField(message, 6)
 	model, _ := stringField(message, 7)
+	snapshotTime := timeValue(message, 8)
 	result := snapshot{DatabaseID: databaseID, Model: model}
 	if table != "semantic_segment_table" {
 		return result, nil
@@ -234,6 +289,7 @@ func parseSnapshot(data []byte, block int64) (snapshot, error) {
 			continue
 		}
 		row.DatabaseID, row.Model, row.Block = databaseID, model, block
+		row.SnapshotTime = snapshotTime
 		if row.SegmentID != "" && len(row.Blob) > 0 {
 			result.Rows = append(result.Rows, row)
 		}
@@ -305,4 +361,16 @@ func parseColumnValue(data []byte) (any, error) {
 func allDigits(value string) bool {
 	_, err := strconv.ParseUint(value, 10, 64)
 	return err == nil
+}
+
+// timeValue reads a time that is a number or a Timestamp message. Only times
+// of the same form are compared.
+func timeValue(message wireMessage, number int) int64 {
+	if value, ok := uintField(message, number); ok {
+		return int64(value)
+	}
+	if seconds, nanos, ok := timestampField(message, number); ok {
+		return seconds*1_000_000_000 + int64(nanos)
+	}
+	return 0
 }

@@ -271,7 +271,7 @@ func TestRunWrongKeyLeavesNoFilesAndLeaksNothing(t *testing.T) {
 	if files := outputFiles(t, outDir); len(files) != 0 {
 		t.Fatal("wrong key left output files")
 	}
-	if index, err := readArchiveIndex(stateDir); err != nil || len(index.Entries) != 1 {
+	if index, err := readArchiveIndex(stateDir); err != nil || len(index.Entries) != 2 || index.Entries[0].Envelope == index.Entries[1].Envelope {
 		t.Fatal("a message that cannot be decrypted was not archived")
 	}
 	logs := stdout + stderr

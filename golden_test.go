@@ -55,8 +55,8 @@ func goldenState(t *testing.T) string {
 			t.Fatal(err)
 		}
 	}
-	object := archiveSnapshot{ElementID: "1;semantic_segment_table;1;1024", DatabaseID: 1, Data: snapshotBytes(1, "SyntheticPhone", rows)}
-	if err := writeArchive(stateDir, []archiveSnapshot{object}, time.Unix(1_800_000_000, 0)); err != nil {
+	object := testObject("1;semantic_segment_table;1;1024", 1, snapshotBytes(1, "SyntheticPhone", rows))
+	if err := writeArchive(stateDir, []archiveObject{object}, time.Unix(1_800_000_000, 0)); err != nil {
 		t.Fatal(err)
 	}
 	return stateDir

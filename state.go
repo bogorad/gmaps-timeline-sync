@@ -182,7 +182,11 @@ func prepareSegments(rows, archived []segmentRow, state stateFile, start, now ti
 			}
 		}
 	}
-	mainTimes := newIntervals(mainIntervals)
+	mainSpans := make([]span, len(mainIntervals))
+	for i, segment := range mainIntervals {
+		mainSpans[i] = span{segment.Start, segment.End}
+	}
+	mainTimes := newIntervals(mainSpans)
 	holdCutoff := now.Add(-14 * 24 * time.Hour)
 	byDatabase := map[uint64][]int{}
 	sentByDatabase := map[uint64]time.Time{}
@@ -222,6 +226,18 @@ func prepareSegments(rows, archived []segmentRow, state stateFile, start, now ti
 		byID[key] = append(byID[key], index)
 	}
 	blocked := map[string]bool{}
+	// The newest copy of an entry says whether it is deleted.
+	newest := map[string]segmentRow{}
+	for _, row := range rows {
+		if old, ok := newest[row.SegmentID]; !ok || row.SnapshotTime > old.SnapshotTime {
+			newest[row.SegmentID] = row
+		}
+	}
+	for id, row := range newest {
+		if rowIsDeleted(row) {
+			blocked[id] = true
+		}
+	}
 	// A new phone that restored a backup has the same entries under a new device
 	// number. An entry that any device has passed is not new.
 	for _, row := range archived {
@@ -234,6 +250,14 @@ func prepareSegments(rows, archived []segmentRow, state stateFile, start, now ti
 		}
 	}
 	winners := map[string]int{}
+	copyTimes := map[rowKey]int64{}
+	for _, row := range rows {
+		copyTimes[rowKey{row.DatabaseID, row.SegmentID}] = row.SnapshotTime
+	}
+	snapshotTimes := make([]int64, len(decoded))
+	for i, segment := range decoded {
+		snapshotTimes[i] = copyTimes[rowKey{segment.DatabaseID, segment.ID}]
+	}
 	for key, candidates := range byID {
 		for _, index := range candidates {
 			segment := decoded[index]
@@ -266,6 +290,9 @@ func prepareSegments(rows, archived []segmentRow, state stateFile, start, now ti
 			rightMain := isMain(right.Model)
 			if leftMain != rightMain {
 				return leftMain
+			}
+			if a, b := snapshotTimes[eligible[i]], snapshotTimes[eligible[j]]; a != b {
+				return a > b
 			}
 			if left.DatabaseID != right.DatabaseID {
 				return left.DatabaseID < right.DatabaseID

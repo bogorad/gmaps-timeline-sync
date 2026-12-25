@@ -32,8 +32,8 @@ func feature(number uint64) string { return fmt.Sprintf("0x%016x:0x%016x", numbe
 func archiveState(t *testing.T, rows ...segmentRow) string {
 	t.Helper()
 	stateDir := t.TempDir()
-	object := archiveSnapshot{ElementID: "1;semantic_segment_table;1;1024", DatabaseID: 1, Data: snapshotBytes(1, "SyntheticPhone", rows)}
-	if err := writeArchive(stateDir, []archiveSnapshot{object}, time.Unix(1_800_000_000, 0)); err != nil {
+	object := testObject("1;semantic_segment_table;1;1024", 1, snapshotBytes(1, "SyntheticPhone", rows))
+	if err := writeArchive(stateDir, []archiveObject{object}, time.Unix(1_800_000_000, 0)); err != nil {
 		t.Fatal(err)
 	}
 	return stateDir
@@ -261,7 +261,7 @@ func TestSQLiteExportKeepsEveryRowOfEveryDevice(t *testing.T) {
 	// Two devices with the same row numbers 1 to 40 and different entries at the same
 	// times, so that a new number for one row meets the number of a later one.
 	stateDir := t.TempDir()
-	var objects []archiveSnapshot
+	var objects []archiveObject
 	for database := uint64(1); database <= 2; database++ {
 		data := fieldString(1, "semantic_segment_table")
 		for _, name := range []string{"_id", "segment_id", "segment_type", "semantic_segment", "start_timestamp_seconds"} {
@@ -278,7 +278,7 @@ func TestSQLiteExportKeepsEveryRowOfEveryDevice(t *testing.T) {
 			data = append(data, fieldBytes(5, row)...)
 		}
 		data = append(data, fieldVarint(6, database)...)
-		objects = append(objects, archiveSnapshot{ElementID: fmt.Sprint(database), DatabaseID: database, Data: data})
+		objects = append(objects, testObject(fmt.Sprint(database), database, data))
 	}
 	if err := writeArchive(stateDir, objects, time.Unix(1000, 0)); err != nil {
 		t.Fatal(err)
@@ -305,7 +305,7 @@ func TestSQLiteExportKeepsEveryRowOfEveryDevice(t *testing.T) {
 
 func TestSQLiteExportKeepsAllColumns(t *testing.T) {
 	// Two devices with the same row number and a column that is not known.
-	object := func(database uint64, segment string) archiveSnapshot {
+	object := func(database uint64, segment string) archiveObject {
 		data := fieldString(1, "semantic_segment_table")
 		for _, name := range []string{"_id", "segment_id", "semantic_segment", "fprint", "new_column"} {
 			data = append(data, fieldString(4, name)...)
@@ -317,10 +317,10 @@ func TestSQLiteExportKeepsAllColumns(t *testing.T) {
 		}
 		data = append(data, fieldBytes(5, row)...)
 		data = append(data, fieldVarint(6, database)...)
-		return archiveSnapshot{ElementID: fmt.Sprint(database), DatabaseID: database, Data: data}
+		return testObject(fmt.Sprint(database), database, data)
 	}
 	stateDir := t.TempDir()
-	if err := writeArchive(stateDir, []archiveSnapshot{object(1, "a"), object(2, "b")}, time.Unix(1000, 0)); err != nil {
+	if err := writeArchive(stateDir, []archiveObject{object(1, "a"), object(2, "b")}, time.Unix(1000, 0)); err != nil {
 		t.Fatal(err)
 	}
 	out := filepath.Join(t.TempDir(), "odlh-storage.db")

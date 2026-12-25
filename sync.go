@@ -72,6 +72,9 @@ func runSync(args []string, stdout, stderr io.Writer) int {
 	}
 	received, downloadErr := download(ctx, token, key, now)
 	// Save what arrived before any rule, also after a failed download.
+	if len(received.Envelope) > 0 {
+		received.Archive = append(received.Archive, archiveObject{Data: received.Envelope, Envelope: true})
+	}
 	if err := writeArchive(*stateDir, received.Archive, now); err != nil {
 		return fail(stderr, err)
 	}
