@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "server",
+  "dolt_database": "gmaps_timeline_sync",
+  "project_id": "0968fdd7-a702-4beb-b5cf-2b0ba21e48ae"
+}
