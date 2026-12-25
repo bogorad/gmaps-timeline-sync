@@ -257,6 +257,52 @@ func TestPlacesBothMethodsShareTheCache(t *testing.T) {
 	}
 }
 
+func TestSQLiteExportKeepsEveryRowOfEveryDevice(t *testing.T) {
+	// Two devices with the same row numbers 1 to 40 and different entries at the same
+	// times, so that a new number for one row meets the number of a later one.
+	stateDir := t.TempDir()
+	var objects []archiveSnapshot
+	for database := uint64(1); database <= 2; database++ {
+		data := fieldString(1, "semantic_segment_table")
+		for _, name := range []string{"_id", "segment_id", "segment_type", "semantic_segment", "start_timestamp_seconds"} {
+			data = append(data, fieldString(4, name)...)
+		}
+		for number := range 40 {
+			id := number + 1
+			blob := pathBlob(int64(1000+number), int64(2000+number), intPtr(0), []uint64{0}, number == 0)
+			row := []byte{}
+			for _, value := range [][]byte{fieldVarint(1, uint64(id)), fieldString(3, fmt.Sprintf("%d-%d", database, number)),
+				fieldVarint(1, 3), fieldBytes(4, blob), fieldVarint(1, uint64(1000+number))} {
+				row = append(row, fieldBytes(1, value)...)
+			}
+			data = append(data, fieldBytes(5, row)...)
+		}
+		data = append(data, fieldVarint(6, database)...)
+		objects = append(objects, archiveSnapshot{ElementID: fmt.Sprint(database), DatabaseID: database, Data: data})
+	}
+	if err := writeArchive(stateDir, objects, time.Unix(1000, 0)); err != nil {
+		t.Fatal(err)
+	}
+	var document struct {
+		SemanticSegments []any `json:"semanticSegments"`
+	}
+	if err := json.Unmarshal(commandOutput(t, "export", "-state-dir", stateDir, "-include-deleted"), &document); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(t.TempDir(), "odlh-storage.db")
+	commandOutput(t, "export", "-state-dir", stateDir, "-format", "sqlite", "-include-deleted", "-o", out)
+	db, err := sql.Open("sqlite", out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var rows, numbers, sources int
+	err = db.QueryRow("SELECT count(*), count(DISTINCT _id), count(DISTINCT database_id || ':' || source_id) FROM semantic_segment_table").Scan(&rows, &numbers, &sources)
+	if err != nil || len(document.SemanticSegments) != 80 || rows != 80 || numbers != 80 || sources != 80 {
+		t.Fatal("rows are lost", err, len(document.SemanticSegments), rows, numbers, sources)
+	}
+}
+
 func TestSQLiteExportKeepsAllColumns(t *testing.T) {
 	// Two devices with the same row number and a column that is not known.
 	object := func(database uint64, segment string) archiveSnapshot {
@@ -284,12 +330,12 @@ func TestSQLiteExportKeepsAllColumns(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	var rows, devices int
+	var rows, devices, source int
 	var fprint int64
 	var added string
-	err = db.QueryRow("SELECT count(*), count(DISTINCT database_id), min(fprint), min(new_column) FROM semantic_segment_table").Scan(&rows, &devices, &fprint, &added)
-	if err != nil || rows != 2 || devices != 2 || fprint != -1 || added != "kept" {
-		t.Fatal("wrong table", err, rows, devices, fprint, added)
+	err = db.QueryRow("SELECT count(*), count(DISTINCT database_id), min(fprint), min(new_column), min(source_id) FROM semantic_segment_table").Scan(&rows, &devices, &fprint, &added, &source)
+	if err != nil || rows != 2 || devices != 2 || fprint != -1 || added != "kept" || source != 7 {
+		t.Fatal("wrong table", err, rows, devices, fprint, added, source)
 	}
 	info, err := os.Stat(out)
 	if err != nil || info.Mode().Perm() != 0600 {
