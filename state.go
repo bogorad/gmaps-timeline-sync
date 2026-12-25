@@ -182,6 +182,7 @@ func prepareSegments(rows, archived []segmentRow, state stateFile, start, now ti
 			}
 		}
 	}
+	mainTimes := newIntervals(mainIntervals)
 	holdCutoff := now.Add(-14 * 24 * time.Hour)
 	byDatabase := map[uint64][]int{}
 	sentByDatabase := map[uint64]time.Time{}
@@ -309,13 +310,13 @@ func prepareSegments(rows, archived []segmentRow, state stateFile, start, now ti
 			}
 			if !isMain(segment.Model) {
 				if path, ok := segment.Output["timelinePath"].([]map[string]any); ok {
-					filtered := filterPath(path, segment.PathTimes, mainIntervals)
+					filtered := filterPath(path, segment.PathTimes, mainTimes)
 					if len(filtered) == 0 {
 						currentSent = advanceSent(&value, currentSent, segment.End)
 						continue
 					}
 					segment.Output["timelinePath"] = filtered
-				} else if overlapsMain(segment, mainIntervals) {
+				} else if mainTimes.overlaps(segment.Start, segment.End) {
 					currentSent = advanceSent(&value, currentSent, segment.End)
 					continue
 				}
@@ -400,31 +401,13 @@ func heldSegments(decoded []decodedSegment, indexes []int, settled, newestMain, 
 	return held
 }
 
-func overlapsMain(segment decodedSegment, mains []decodedSegment) bool {
-	for _, main := range mains {
-		if segment.Start.Before(main.End) && segment.End.After(main.Start) {
-			return true
-		}
-	}
-	return false
-}
-
-func filterPath(path []map[string]any, times []time.Time, mains []decodedSegment) []map[string]any {
+func filterPath(path []map[string]any, times []time.Time, mains intervals) []map[string]any {
 	filtered := make([]map[string]any, 0, len(path))
 	for index, point := range path {
-		if index < len(times) && pointInMain(times[index], mains) {
+		if index < len(times) && mains.contains(times[index]) {
 			continue
 		}
 		filtered = append(filtered, point)
 	}
 	return filtered
-}
-
-func pointInMain(point time.Time, mains []decodedSegment) bool {
-	for _, main := range mains {
-		if !point.Before(main.Start) && point.Before(main.End) {
-			return true
-		}
-	}
-	return false
 }

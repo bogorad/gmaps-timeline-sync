@@ -8,6 +8,7 @@ import (
 	"io"
 	"sort"
 	"strings"
+	"time"
 )
 
 type moveRecord struct {
@@ -104,21 +105,20 @@ func runReport(args []string, stdout, stderr io.Writer) int {
 	}
 	if *showTrips && len(trips) > 0 {
 		fmt.Fprintln(stdout, "\nPER-TRIP MODE BREAKDOWN")
+		starts := make([]time.Time, len(moves))
+		for i, move := range moves {
+			starts[i] = timestamp(move.Start)
+		}
+		index := newTimeIndex(starts)
 		for _, trip := range trips {
-			start, end := timestamp(trip.Start), timestamp(trip.End)
-			insideMoves := make([]moveRecord, 0)
-			for _, move := range moves {
-				at := timestamp(move.Start)
-				if !at.Before(start) && !at.After(end) {
-					insideMoves = append(insideMoves, move)
-				}
-			}
+			insideMoves := index.within(timestamp(trip.Start), timestamp(trip.End))
 			if len(insideMoves) == 0 {
 				continue
 			}
 			by := map[string]float64{}
 			modes := []string{}
-			for _, move := range insideMoves {
+			for _, item := range insideMoves {
+				move := moves[item]
 				if _, ok := by[move.Mode]; !ok {
 					modes = append(modes, move.Mode)
 				}

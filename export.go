@@ -217,11 +217,13 @@ func buildFull(segments []map[string]any, cache map[string]map[string]any) map[s
 			tripSegments = append(tripSegments, segment)
 		}
 	}
+	visitIndex, activityIndex := newTimeIndex(startTimes(visits)), newTimeIndex(startTimes(activities))
+	points := newTrack(paths)
 	tripRecords := make([]map[string]any, 0, len(tripSegments))
 	for _, trip := range tripSegments {
 		start, end := timestamp(trip["startTime"]), timestamp(trip["endTime"])
-		inVisits := inside(visits, start, end)
-		inActs := inside(activities, start, end)
+		inVisits := pick(visits, visitIndex.within(start, end))
+		inActs := pick(activities, activityIndex.within(start, end))
 		type dwellEntry struct {
 			town, country string
 			hours         float64
@@ -300,7 +302,7 @@ func buildFull(segments []map[string]any, cache map[string]map[string]any) map[s
 			item := placeStats[name]
 			topPlaces = append(topPlaces, map[string]any{"name": name, "town": item.town, "visits": item.visits, "hours": round(item.hours, 1)})
 		}
-		track := trackBetween(paths, start, end)
+		track := points.between(start, end)
 		modeList := append([]string(nil), modeOrder...)
 		sort.SliceStable(modeList, func(i, j int) bool { return kmByMode[modeList[i]] > kmByMode[modeList[j]] })
 		domMode := ""
@@ -337,7 +339,7 @@ func buildFull(segments []map[string]any, cache map[string]map[string]any) map[s
 			tripBody[key] = rec[key]
 		}
 	}
-	movements := buildMovements(activities, visits, paths)
+	movements := buildMovements(activities, visits, visitIndex, points)
 	return map[string]any{"semanticSegments": segments, "trips": tripRecords, "movements": movements}
 }
 
@@ -347,18 +349,29 @@ type placeAggregate struct {
 	town   string
 }
 
-func inside(items []map[string]any, start, end time.Time) []map[string]any {
-	result := make([]map[string]any, 0)
-	for _, item := range items {
-		value := timestamp(item["startTime"])
-		if !value.Before(start) && !value.After(end) {
-			result = append(result, item)
-		}
+func startTimes(segments []map[string]any) []time.Time {
+	times := make([]time.Time, len(segments))
+	for i, segment := range segments {
+		times[i] = timestamp(segment["startTime"])
+	}
+	return times
+}
+
+func pick(segments []map[string]any, items []int) []map[string]any {
+	result := make([]map[string]any, len(items))
+	for i, item := range items {
+		result[i] = segments[item]
 	}
 	return result
 }
 
-func trackBetween(paths []map[string]any, start, end time.Time) [][]any {
+// track holds all path points of the export, sorted by time.
+type track struct {
+	index  timeIndex
+	values [][]any // in the order of index
+}
+
+func newTrack(paths []map[string]any) track {
 	type point struct {
 		at    time.Time
 		value []any
@@ -389,13 +402,21 @@ func trackBetween(paths []map[string]any, start, end time.Time) [][]any {
 		}
 	}
 	sort.SliceStable(points, func(i, j int) bool { return points[i].at.Before(points[j].at) })
-	result := make([][]any, 0)
-	for _, item := range points {
-		if !item.at.Before(start) && !item.at.After(end) {
-			result = append(result, item.value)
-		}
+	times := make([]time.Time, len(points))
+	values := make([][]any, len(points))
+	for i, item := range points {
+		times[i], values[i] = item.at, item.value
 	}
-	return result
+	return track{newTimeIndex(times), values}
+}
+
+// between gives the points with start <= time <= end.
+func (points track) between(start, end time.Time) [][]any {
+	low, high := points.index.firstFrom(start), points.index.firstAfter(end)
+	if high <= low {
+		return [][]any{}
+	}
+	return points.values[low:high:high]
 }
 
 func pythonTrackTime(value time.Time) string {
@@ -405,11 +426,7 @@ func pythonTrackTime(value time.Time) string {
 	return fmt.Sprintf("%s.%06d%s", value.Format("2006-01-02T15:04:05"), value.Nanosecond()/1000, value.Format("-07:00"))
 }
 
-func buildMovements(activities, visits, paths []map[string]any) []map[string]any {
-	sortedVisits := append([]map[string]any(nil), visits...)
-	sort.SliceStable(sortedVisits, func(i, j int) bool {
-		return timestamp(sortedVisits[i]["startTime"]).Before(timestamp(sortedVisits[j]["startTime"]))
-	})
+func buildMovements(activities, visits []map[string]any, visitIndex timeIndex, points track) []map[string]any {
 	movements := make([]map[string]any, 0, len(activities))
 	for _, activitySegment := range activities {
 		activity := valueMap(activitySegment["activity"])
@@ -417,8 +434,15 @@ func buildMovements(activities, visits, paths []map[string]any) []map[string]any
 		start, end := timestamp(activitySegment["startTime"]), timestamp(activitySegment["endTime"])
 		hours := end.Sub(start).Hours()
 		km := numberValue(activity["distanceMeters"]) / 1000
-		previous := previousVisit(sortedVisits, start)
-		next := nextVisit(sortedVisits, end)
+		// The origin is the last visit that began before the start, the
+		// destination the first one that began at the end or later.
+		var previous, next map[string]any
+		if position := visitIndex.firstAfter(start); position > 0 {
+			previous = visits[visitIndex.items[position-1]]
+		}
+		if position := visitIndex.firstFrom(end); position < len(visits) {
+			next = visits[visitIndex.items[position]]
+		}
 		from := briefVisit(previous)
 		if from == nil {
 			from = coordinateBrief(activity["start"])
@@ -443,33 +467,13 @@ func buildMovements(activities, visits, paths []map[string]any) []map[string]any
 				return km / hours
 			}
 			return 0
-		}(), 1), "from": from, "to": to, "description": description, "track": trackBetween(paths, start, end)}
+		}(), 1), "from": from, "to": to, "description": description, "track": points.between(start, end)}
 		movements = append(movements, movement)
 		activity["from"] = from
 		activity["to"] = to
 		activity["description"] = description
 	}
 	return movements
-}
-
-func previousVisit(visits []map[string]any, at time.Time) map[string]any {
-	var result map[string]any
-	for _, visit := range visits {
-		if timestamp(visit["startTime"]).After(at) {
-			break
-		}
-		result = visit
-	}
-	return result
-}
-
-func nextVisit(visits []map[string]any, at time.Time) map[string]any {
-	for _, visit := range visits {
-		if !timestamp(visit["startTime"]).Before(at) {
-			return visit
-		}
-	}
-	return nil
 }
 
 func briefVisit(visit map[string]any) map[string]any {

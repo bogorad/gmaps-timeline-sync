@@ -196,12 +196,13 @@ func assignOffsets(segments []decodedSegment) {
 	}
 	for _, indexes := range byDatabase {
 		sort.SliceStable(indexes, func(i, j int) bool { return segments[indexes[i]].Start.Before(segments[indexes[j]].Start) })
+		offsets := nearestOffsets(originalOffsets, indexes)
 		for position, index := range indexes {
 			segment := &segments[index]
 			if segment.StartOff != nil {
 				continue
 			}
-			offset := nearestOffset(originalOffsets, indexes, position)
+			offset := offsets[position]
 			segment.StartOff = &offset
 			segment.Start = sourceTime(segment.Start.Unix(), segment.Start.Nanosecond(), offset)
 			segment.Output["startTime"] = formatSourceTime(segment.Start)
@@ -216,18 +217,29 @@ func assignOffsets(segments []decodedSegment) {
 	}
 }
 
-func nearestOffset(offsets []*int, indexes []int, position int) int {
-	for earlier := position - 1; earlier >= 0; earlier-- {
-		if offset := offsets[indexes[earlier]]; offset != nil {
-			return *offset
+// nearestOffsets gives for each position the offset of the nearest earlier
+// entry that has one, else of the nearest later one, else 0.
+func nearestOffsets(offsets []*int, indexes []int) []int {
+	result := make([]int, len(indexes))
+	var later *int
+	for position := len(indexes) - 1; position >= 0; position-- {
+		if offset := offsets[indexes[position]]; offset != nil {
+			later = offset
+		}
+		if later != nil {
+			result[position] = *later
 		}
 	}
-	for later := position + 1; later < len(indexes); later++ {
-		if offset := offsets[indexes[later]]; offset != nil {
-			return *offset
+	var earlier *int
+	for position, index := range indexes {
+		if earlier != nil {
+			result[position] = *earlier
+		}
+		if offsets[index] != nil {
+			earlier = offsets[index]
 		}
 	}
-	return 0
+	return result
 }
 
 func decodeVisit(message wireMessage) map[string]any {
