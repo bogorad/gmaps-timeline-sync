@@ -21,9 +21,7 @@ const (
 )
 
 type databaseState struct {
-	Model     string `json:"model"`
 	SentUntil string `json:"sent_until"`
-	LastRun   string `json:"last_run"`
 }
 
 type stateFile map[string]databaseState
@@ -159,9 +157,6 @@ func prepareSegments(rows, archived []segmentRow, state stateFile, start, now ti
 		if _, ok := result.State[key]; !ok || value.SentUntil == "" {
 			value.SentUntil = start.UTC().Format(time.RFC3339Nano)
 		}
-		if segment.Model != "" {
-			value.Model = segment.Model
-		}
 		result.State[key] = value
 	}
 	mainIntervals := make([]decodedSegment, 0)
@@ -179,7 +174,7 @@ func prepareSegments(rows, archived []segmentRow, state stateFile, start, now ti
 		mainSpans[i] = span{segment.Start, segment.End}
 	}
 	mainTimes := newIntervals(mainSpans)
-	holdCutoff := now.Add(-maxWait)
+	oldest := now.Add(-maxWait) // older entries always go out
 	byDatabase := map[uint64][]int{}
 	sentByDatabase := map[uint64]time.Time{}
 	for index, segment := range decoded {
@@ -200,15 +195,14 @@ func prepareSegments(rows, archived []segmentRow, state stateFile, start, now ti
 		sentByDatabase[databaseID] = sent
 	}
 	settledByDatabase := map[uint64]time.Time{}
-	minimumSettled := now.Add(-maxWait)
 	for databaseID, newest := range newestByDatabase {
 		settled := now.Add(-settleTime)
 		fromBackup := newest.Add(-settleTime)
 		if fromBackup.Before(settled) {
 			settled = fromBackup
 		}
-		if settled.Before(minimumSettled) {
-			settled = minimumSettled
+		if settled.Before(oldest) {
+			settled = oldest
 		}
 		settledByDatabase[databaseID] = settled
 	}
@@ -269,7 +263,7 @@ func prepareSegments(rows, archived []segmentRow, state stateFile, start, now ti
 			if !hasUsableCoordinates(segment) {
 				continue
 			}
-			if len(mainDevices) > 0 && !isMain(segment.Model) && segment.End.After(newestMain) && segment.End.After(holdCutoff) {
+			if len(mainDevices) > 0 && !isMain(segment.Model) && segment.End.After(newestMain) && segment.End.After(oldest) {
 				continue
 			}
 			eligible = append(eligible, index)
@@ -314,8 +308,8 @@ func prepareSegments(rows, archived []segmentRow, state stateFile, start, now ti
 			if segment.End.After(settled) {
 				break
 			}
-			if len(mainDevices) > 0 && !isMain(segment.Model) && segment.End.After(newestMain) && segment.End.After(holdCutoff) {
-				result.Stats[databaseID].Held += countHeld(decoded, segments[position:], settled, newestMain, holdCutoff, isMain)
+			if len(mainDevices) > 0 && !isMain(segment.Model) && segment.End.After(newestMain) && segment.End.After(oldest) {
+				result.Stats[databaseID].Held += countHeld(decoded, segments[position:], settled, newestMain, oldest, isMain)
 				break
 			}
 			idKey := segment.ID
@@ -341,10 +335,6 @@ func prepareSegments(rows, archived []segmentRow, state stateFile, start, now ti
 			result.Stats[databaseID].New++
 			currentSent = advanceSent(&value, currentSent, segment.End)
 		}
-		result.State[key] = value
-	}
-	for key, value := range result.State {
-		value.LastRun = now.UTC().Format("2006-01-02")
 		result.State[key] = value
 	}
 	return result, nil
@@ -394,14 +384,14 @@ func advanceSent(value *databaseState, current, candidate time.Time) time.Time {
 }
 
 // countHeld counts the entries of another device that wait for the main one.
-func countHeld(decoded []decodedSegment, indexes []int, settled, newestMain, holdCutoff time.Time, isMain func(string) bool) int {
+func countHeld(decoded []decodedSegment, indexes []int, settled, newestMain, oldest time.Time, isMain func(string) bool) int {
 	count := 0
 	for _, index := range indexes {
 		segment := decoded[index]
 		if segment.End.After(settled) {
 			break
 		}
-		if !isMain(segment.Model) && segment.End.After(newestMain) && segment.End.After(holdCutoff) {
+		if !isMain(segment.Model) && segment.End.After(newestMain) && segment.End.After(oldest) {
 			count++
 		}
 	}

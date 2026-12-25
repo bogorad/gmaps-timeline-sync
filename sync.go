@@ -25,13 +25,28 @@ func (list *listFlag) Set(value string) error {
 	return nil
 }
 
+// hoursFlag is a duration whose error message says which unit to use: Go has
+// no days.
+type hoursFlag time.Duration
+
+func (d *hoursFlag) String() string { return time.Duration(*d).String() }
+func (d *hoursFlag) Set(value string) error {
+	parsed, err := time.ParseDuration(value)
+	if err != nil {
+		return fmt.Errorf("the unit is hours, such as 168h")
+	}
+	*d = hoursFlag(parsed)
+	return nil
+}
+
 func runSync(args []string, stdout, stderr io.Writer) int {
 	flags := newFlags("sync", stderr)
 	credentialsPath := flags.String("credentials", "", "credentials JSON file")
 	stateDir := flags.String("state-dir", "", "archive and state directory")
 	outDir := flags.String("out-dir", "", "directory for new data (default: STATE-DIR/out)")
 	startValue := flags.String("start", "", "first run: only data after this RFC3339 time")
-	staleAfter := flags.Duration("stale-after", 168*time.Hour, "exit with status 3 when the newest data is older")
+	staleAfter := hoursFlag(168 * time.Hour)
+	flags.Var(&staleAfter, "stale-after", "exit with status 3 when the newest data is older")
 	execProgram := flags.String("exec", "", "run PROGRAM FILE after a new file is written")
 	var mainDevices listFlag
 	flags.Var(&mainDevices, "main-device", "start of the model name of a device with priority (repeatable)")
@@ -41,7 +56,7 @@ func runSync(args []string, stdout, stderr io.Writer) int {
 	if *credentialsPath == "" {
 		return fail(stderr, "sync needs -credentials FILE")
 	}
-	if *staleAfter < 0 {
+	if staleAfter < 0 {
 		return fail(stderr, "-stale-after must not be negative")
 	}
 	var start time.Time
@@ -138,7 +153,7 @@ func runSync(args []string, stdout, stderr io.Writer) int {
 	if err := writeAtomic(statePath, stateData, 0600); err != nil {
 		return fail(stderr, err)
 	}
-	if !result.Newest.IsZero() && result.Newest.Before(now.Add(-*staleAfter)) {
+	if !result.Newest.IsZero() && result.Newest.Before(now.Add(-time.Duration(staleAfter))) {
 		fmt.Fprintf(stderr, "the phone has sent no backup since %s: check Google Maps > Timeline > cloud symbol > Backup\n", result.Newest.UTC().Format(time.DateOnly))
 		return 3
 	}

@@ -120,6 +120,7 @@ func readArchive(stateDir string) ([]segmentRow, error) {
 	rows := map[rowKey]segmentRow{}
 	// present has the entries of the newest versions: what Google last sent.
 	present := map[rowKey]bool{}
+	snapshotTimes := map[uint64]int64{} // newest of each device
 	for version, entry := range index.Entries {
 		if entry.Envelope {
 			continue
@@ -132,6 +133,7 @@ func readArchive(stateDir string) ([]segmentRow, error) {
 		snapshots, _ := elementSnapshots(element)
 		for _, data := range snapshots {
 			parsed, _ := parseSnapshot(data, -1)
+			snapshotTimes[parsed.DatabaseID] = max(snapshotTimes[parsed.DatabaseID], parsed.Time)
 			for _, row := range parsed.Rows {
 				if row.DatabaseID == 0 {
 					row.DatabaseID = entry.DatabaseID
@@ -145,7 +147,7 @@ func readArchive(stateDir string) ([]segmentRow, error) {
 			}
 		}
 	}
-	markSuperseded(rows, present)
+	markSuperseded(rows, present, snapshotTimes)
 	return sortedRows(rows), nil
 }
 
@@ -164,27 +166,36 @@ func blockOf(elementID string) string {
 }
 
 // markSuperseded marks an entry that is gone from the newest version of its
-// element, when an entry of the same device and kind that Google still sends
-// shares time with it. A gone entry without such a replacement stays: Google or
-// the phone deleted it, and the archive is there for this.
-func markSuperseded(rows map[rowKey]segmentRow, present map[rowKey]bool) {
-	type kind struct {
+// block, when entries of the same device that Google still sends cover at least
+// half of its time. Visits and movements replace each other: a provisional
+// drive can become a part of a visit. Paths and trips stay apart. A gone entry
+// without such a replacement stays: Google or the phone deleted it, and the
+// archive is there for this. newest has the time of the newest snapshot of each
+// device; a replaced copy carries it, so that it wins over an older copy of
+// another device.
+func markSuperseded(rows map[rowKey]segmentRow, present map[rowKey]bool, newest map[uint64]int64) {
+	type group struct {
 		database uint64
-		segment  int
+		kind     int
 	}
-	spans := map[kind][]span{}
+	groupOf := func(row segmentRow) group {
+		if row.Type == 2 {
+			return group{row.DatabaseID, 1}
+		}
+		return group{row.DatabaseID, row.Type}
+	}
+	current := map[group][]span{}
 	for key := range present {
 		row := rows[key]
-		group := kind{row.DatabaseID, row.Type}
-		spans[group] = append(spans[group], span{time.Unix(row.Start, 0), time.Unix(row.End, 0)})
+		current[groupOf(row)] = append(current[groupOf(row)], span{time.Unix(row.Start, 0), time.Unix(row.End, 0)})
 	}
-	current := map[kind]intervals{}
-	for group, list := range spans {
-		current[group] = newIntervals(list)
+	for key, spans := range current {
+		current[key] = union(spans)
 	}
 	for key, row := range rows {
-		if !present[key] && current[kind{row.DatabaseID, row.Type}].overlaps(time.Unix(row.Start, 0), time.Unix(row.End, 0)) {
+		if !present[key] && replaces(current[groupOf(row)], time.Unix(row.Start, 0), time.Unix(row.End, 0)) {
 			row.Superseded = true
+			row.SnapshotTime = newest[row.DatabaseID]
 			rows[key] = row
 		}
 	}
@@ -207,15 +218,15 @@ func readArchiveObject(stateDir, hash string) ([]byte, error) {
 	return data, nil
 }
 
-// newerCopy tells which of two entries with the same segment id counts: one
-// that is not replaced, then the newest snapshot of the phone, then the newest
-// block.
+// newerCopy tells which of two entries with the same segment id counts: the
+// one with the newer snapshot of its phone, also for whether it was deleted or
+// replaced. With equal times, one that is not replaced, then the newer block.
 func newerCopy(a, b segmentRow) bool {
-	if a.Superseded != b.Superseded {
-		return b.Superseded
-	}
 	if a.SnapshotTime != b.SnapshotTime {
 		return a.SnapshotTime > b.SnapshotTime
+	}
+	if a.Superseded != b.Superseded {
+		return b.Superseded
 	}
 	return a.Version >= b.Version
 }
@@ -251,8 +262,7 @@ func sortedRows(byKey map[rowKey]segmentRow) []segmentRow {
 	return rows
 }
 
-// readCurrent is the view that the exports, the report, and the search for
-// names use.
+// readCurrent is the view that the export and the search for names use.
 func readCurrent(stateDir string) ([]segmentRow, error) {
 	rows, err := readArchive(stateDir)
 	if err != nil {

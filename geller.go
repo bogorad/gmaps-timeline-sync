@@ -13,6 +13,7 @@ import (
 
 type snapshot struct {
 	DatabaseID uint64
+	Time       int64 // when the phone made it, see timeValue
 	Model      string
 	Rows       []segmentRow
 }
@@ -38,7 +39,6 @@ type syncResult struct {
 	Archive   []archiveObject
 	// Envelope is the answers without their elements.
 	Envelope []byte
-	Pages    int
 	// Err is the first problem of a message. The download continues, so that
 	// all data reaches the archive.
 	Err error
@@ -263,8 +263,9 @@ func parseSnapshot(data []byte, block int64) (snapshot, error) {
 	table, _ := stringField(message, 1)
 	databaseID, _ := uintField(message, 6)
 	model, _ := stringField(message, 7)
+	// Field 8 is a Timestamp {1: seconds, 2: nanoseconds}.
 	snapshotTime := timeValue(message, 8)
-	result := snapshot{DatabaseID: databaseID, Model: model}
+	result := snapshot{DatabaseID: databaseID, Model: model, Time: snapshotTime}
 	if table != "semantic_segment_table" {
 		return result, nil
 	}

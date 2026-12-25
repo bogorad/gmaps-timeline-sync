@@ -25,6 +25,10 @@ const (
 	placesCountFile   = "places_api_requests.json"
 	maxPlaceFailures  = 5
 	defaultMonthlyMax = 4900
+	// The places with an unclear answer, each with the month of its last try.
+	// The cache holds final answers only.
+	placesUnclearFile = "places_unclear.json"
+	unclearAnswer     = "unclear HTTP 400"
 	placesDelay       = 50 * time.Millisecond
 )
 
@@ -96,18 +100,33 @@ func runPlaces(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(stderr, err)
 	}
+	unclear, err := readUnclear(*stateDir)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	month, err := pacificMonth()
+	if err != nil {
+		return fail(stderr, err)
+	}
 	places := visitedPlaces(rows)
 	todo := []place{}
+	cached := 0
 	for _, item := range places {
-		if cache[item.feature] == nil {
+		switch {
+		case cache[item.feature] != nil:
+			cached++
+		case unclear[item.feature] != month:
 			todo = append(todo, item)
 		}
 	}
-	fmt.Fprintf(stderr, "%d distinct places; %d cached; %d to resolve\n", len(places), len(places)-len(todo), len(todo))
+	fmt.Fprintf(stderr, "%d distinct places; %d cached; %d to resolve\n", len(places), cached, len(todo))
+	if waiting := len(places) - cached - len(todo); waiting > 0 {
+		fmt.Fprintf(stderr, "%d places had an unclear answer; they are tried again next month\n", waiting)
+	}
 	if len(todo) == 0 {
 		return 0
 	}
-	if err := resolvePlaces(*stateDir, *apiKeyFile, *monthlyLimit, cache, todo, stderr); err != nil {
+	if err := resolvePlaces(*stateDir, *apiKeyFile, *monthlyLimit, cache, unclear, month, todo, stderr); err != nil {
 		return fail(stderr, err)
 	}
 	return 0
@@ -118,12 +137,36 @@ type requestCount struct {
 	Requests int    `json:"requests"`
 }
 
+// pacificMonth is the calendar month of Google.
+func pacificMonth() (string, error) {
+	pacific, err := time.LoadLocation("America/Los_Angeles")
+	if err != nil {
+		return "", fmt.Errorf("cannot load the Pacific time zone")
+	}
+	return currentTime().In(pacific).Format("2006-01"), nil
+}
+
+func readUnclear(stateDir string) (map[string]string, error) {
+	unclear := map[string]string{}
+	data, err := os.ReadFile(filepath.Join(stateDir, placesUnclearFile))
+	if os.IsNotExist(err) {
+		return unclear, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("cannot read %s", placesUnclearFile)
+	}
+	if err := json.Unmarshal(data, &unclear); err != nil || unclear == nil {
+		return nil, fmt.Errorf("%s is not valid JSON", placesUnclearFile)
+	}
+	return unclear, nil
+}
+
 // countRequest counts one API request before it is sent. It returns false
 // when the limit of the month is reached.
 func countRequest(stateDir string, limit int) (bool, error) {
-	pacific, err := time.LoadLocation("America/Los_Angeles")
+	month, err := pacificMonth()
 	if err != nil {
-		return false, fmt.Errorf("cannot load the Pacific time zone")
+		return false, err
 	}
 	path := filepath.Join(stateDir, placesCountFile)
 	var count requestCount
@@ -136,7 +179,7 @@ func countRequest(stateDir string, limit int) (bool, error) {
 	case !os.IsNotExist(err):
 		return false, fmt.Errorf("cannot read %s", placesCountFile)
 	}
-	if month := currentTime().In(pacific).Format("2006-01"); count.Month != month {
+	if count.Month != month {
 		count = requestCount{Month: month}
 	}
 	if count.Requests >= limit {
@@ -166,14 +209,14 @@ func readAPIKey(path string) (string, error) {
 }
 
 // resolvePlaces asks each place one time and saves the cache after each answer.
-func resolvePlaces(stateDir, apiKeyFile string, monthlyLimit int, cache map[string]map[string]any, todo []place, stderr io.Writer) error {
+func resolvePlaces(stateDir, apiKeyFile string, monthlyLimit int, cache map[string]map[string]any, unclear map[string]string, month string, todo []place, stderr io.Writer) error {
 	key, err := readAPIKey(apiKeyFile)
 	if err != nil {
 		return err
 	}
 	client := &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	started := time.Now()
-	failures, inARow := 0, 0
+	failures, inARow, unclearCount := 0, 0, 0
 	for index, item := range todo {
 		allowed, err := countRequest(stateDir, monthlyLimit)
 		if err != nil {
@@ -187,7 +230,18 @@ func resolvePlaces(stateDir, apiKeyFile string, monthlyLimit int, cache map[stri
 		if err != nil {
 			return fmt.Errorf("Places API stopped: %w", err)
 		}
-		if temporary != "" {
+		if temporary == unclearAnswer {
+			// It concerns this place only, and costs a request: not each day.
+			unclearCount++
+			unclear[item.feature] = month
+			data, err := json.Marshal(unclear)
+			if err != nil {
+				return err
+			}
+			if err := writeAtomic(filepath.Join(stateDir, placesUnclearFile), data, 0600); err != nil {
+				return err
+			}
+		} else if temporary != "" {
 			failures++
 			inARow++
 			fmt.Fprintf(stderr, "temporary failure: %s\n", temporary)
@@ -209,6 +263,9 @@ func resolvePlaces(stateDir, apiKeyFile string, monthlyLimit int, cache map[stri
 		if left > 0 {
 			time.Sleep(placesDelay)
 		}
+	}
+	if unclearCount > 0 {
+		fmt.Fprintf(stderr, "%d places had an unclear answer; they are tried again next month\n", unclearCount)
 	}
 	if failures > 0 {
 		return fmt.Errorf("%d places are not resolved; a later run tries them again", failures)
@@ -245,16 +302,15 @@ func requestPlace(client *http.Client, placeID, key string) (map[string]any, str
 	final := map[string]any{"name": nil, "error": fmt.Sprintf("HTTP %d", status), "detail": string(body[:min(len(body), 200)])}
 	text := strings.ToLower(string(body))
 	switch {
-	case strings.Contains(text, "captcha") || strings.Contains(text, "not a robot") || strings.Contains(text, "unusual traffic"):
-		return nil, "", fmt.Errorf("CAPTCHA: Google blocked the request")
 	case status == http.StatusTooManyRequests || strings.Contains(text, "quota"):
 		return nil, "", fmt.Errorf("throttling or quota (HTTP %d)", status)
 	case status == http.StatusUnauthorized || status == http.StatusForbidden || strings.Contains(text, "api key") || strings.Contains(text, "api_key"):
 		return nil, "", fmt.Errorf("the API key is refused (HTTP %d)", status)
 	case status == http.StatusNotFound || (status == http.StatusBadRequest && namesPlaceID(text)):
 		return final, "", nil
-	case status >= 500 || status == http.StatusBadRequest:
-		// An unclear HTTP 400 counts for this place only.
+	case status == http.StatusBadRequest:
+		return nil, unclearAnswer, nil
+	case status >= 500:
 		return nil, fmt.Sprintf("HTTP %d", status), nil
 	default:
 		return nil, "", fmt.Errorf("unexpected HTTP status %d", status)

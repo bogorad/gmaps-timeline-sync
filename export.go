@@ -20,7 +20,7 @@ import (
 func runExport(args []string, stdout, stderr io.Writer) int {
 	flags := newFlags("export", stderr)
 	stateDir := flags.String("state-dir", "", "archive and state directory")
-	includeDeleted := flags.Bool("include-deleted", false, "include entries marked as deleted")
+	includeDeleted := flags.Bool("include-deleted", false, `also entries that the user deleted (marked "deleted": true) and replaced ones ("superseded": true)`)
 	output := flags.String("o", "", "output file (default: standard output)")
 	if status, ok := parseFlags(flags, args, stateDir); !ok {
 		return status
@@ -506,7 +506,6 @@ func modeShort(mode string) string {
 }
 
 // addPlace adds the name data of one place to a visit and returns the town.
-
 func addPlace(top, record map[string]any) string {
 	address := stringValue(record["address"])
 	parsed := parseLocation(address)

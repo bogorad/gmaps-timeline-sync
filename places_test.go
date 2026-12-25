@@ -146,7 +146,6 @@ func TestPlacesStopsAndKeepsEarlierAnswers(t *testing.T) {
 	}{
 		"throttling": {placeAnswer{429, "slow"}, "throttling or quota"},
 		"quota":      {placeAnswer{403, "Quota exceeded"}, "throttling or quota"},
-		"CAPTCHA":    {placeAnswer{403, "please solve this CAPTCHA"}, "CAPTCHA"},
 		"wrong key":  {placeAnswer{400, `{"error":{"status":"INVALID_ARGUMENT","message":"API key not valid"}}`}, "API key is refused"},
 		"forbidden":  {placeAnswer{403, "PERMISSION_DENIED"}, "API key is refused"},
 		"other 418":  {placeAnswer{418, "teapot"}, "unexpected HTTP status 418"},
@@ -164,14 +163,33 @@ func TestPlacesStopsAndKeepsEarlierAnswers(t *testing.T) {
 	}
 }
 
-func TestPlacesUnclear400IsTemporary(t *testing.T) {
-	stateDir := archiveState(t, placeVisit(1, 0), placeVisit(2, 1))
-	asked := placesServer(t, placeAnswer{400, `{"error":{"status":"INVALID_ARGUMENT","message":"something"}}`}, placeAnswer{200, `{}`})
-	if status, logs := apiPlaces(t, stateDir); status != 1 || !strings.Contains(logs, "temporary failure: HTTP 400") {
-		t.Fatal(status, logs)
+func TestPlacesUnclear400WaitsForTheNextMonth(t *testing.T) {
+	rows := []segmentRow{}
+	answers := []placeAnswer{}
+	for number := 1; number <= 7; number++ {
+		rows = append(rows, placeVisit(uint64(number), number))
 	}
-	if cache := cacheOf(t, stateDir); len(*asked) != 2 || len(cache) != 1 || cache[feature(2)] == nil {
-		t.Fatal("the search did not go on with the next place", cache)
+	for range 6 {
+		answers = append(answers, placeAnswer{400, `{"error":{"status":"INVALID_ARGUMENT","message":"something"}}`})
+	}
+	stateDir := archiveState(t, rows...)
+	asked := placesServer(t, answers...)
+	setTestClock(t, time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC))
+	// Six unclear answers neither stop the run nor make it fail.
+	status, logs := apiPlaces(t, stateDir)
+	if status != 0 || len(*asked) != 7 || !strings.Contains(logs, "6 places had an unclear answer") {
+		t.Fatal(status, logs, len(*asked))
+	}
+	if cache := cacheOf(t, stateDir); len(cache) != 1 || cache[feature(7)] == nil {
+		t.Fatal("an unclear answer is not a final one", cache)
+	}
+	setTestClock(t, time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC))
+	if status, _ := apiPlaces(t, stateDir); status != 0 || len(*asked) != 7 {
+		t.Fatal("asked again in the same month")
+	}
+	setTestClock(t, time.Date(2027, 1, 2, 12, 0, 0, 0, time.UTC))
+	if status, _ := apiPlaces(t, stateDir); status != 0 || len(*asked) != 13 || len(cacheOf(t, stateDir)) != 7 {
+		t.Fatal("not tried again in the next month")
 	}
 }
 

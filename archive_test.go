@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -207,61 +209,145 @@ func TestArchiveKeepsTheCompleteElementAndTheAnswer(t *testing.T) {
 	}
 }
 
-func TestReplacedEntriesAreSuperseded(t *testing.T) {
-	visit := func(id string, start, end int64) segmentRow {
-		return testRow(1, "SyntheticPhone", id, start, end, 1, visitBlob(start, end, intPtr(0), true))
-	}
-	object := func(database uint64, block int, rows ...segmentRow) archiveObject {
-		return testObject(fmt.Sprintf("%d;semantic_segment_table;%d;%d", database, block, block+len(rows)), database, snapshotBytes(database, "SyntheticPhone", rows))
-	}
-	stateDir := t.TempDir()
-	// "draft" is replaced by "final", which overlaps it. "removed" has no
-	// replacement: a path and a visit of another device do not count.
+// replacedObject is the element of one block with these rows.
+func replacedObject(database uint64, snapshotSeconds int64, rows ...segmentRow) archiveObject {
+	data := snapshotBytes(database, "SyntheticPhone", rows)
+	data = append(data, fieldBytes(8, timestampBytes(snapshotSeconds, 0))...)
 	// The last row id of the element changes with its content.
-	first := object(1, 1, visit("draft", 1000, 2000), visit("removed", 5000, 6000))
-	path := testRow(1, "SyntheticPhone", "path", 5000, 6000, 3, pathBlob(5000, 6000, intPtr(0), []uint64{0}, false))
-	second := object(1, 2, visit("final", 1000, 2500), path, visit("later", 9000, 9100))
-	other := object(2, 1, visit("elsewhere", 5000, 6000))
-	for step, objects := range [][]archiveObject{{first}, {second, other}} {
-		if err := writeArchive(stateDir, objects, time.Unix(int64(100+step), 0)); err != nil {
-			t.Fatal(err)
-		}
+	return testObject(fmt.Sprintf("%d;semantic_segment_table;1;%d", database, len(rows)), database, data)
+}
+
+func entry(database uint64, kind int, id string, start, end int64) segmentRow {
+	var blob []byte
+	switch kind {
+	case 1:
+		blob = visitBlob(start, end, intPtr(0), true)
+	case 2:
+		blob = activityBlob(start, end, intPtr(0))
+	default:
+		blob = pathBlob(start, end, intPtr(0), []uint64{0}, false)
 	}
-	ids := func(args ...string) map[string]any {
-		var document struct {
-			SemanticSegments []map[string]any `json:"semanticSegments"`
-		}
-		args = append([]string{"export", "-state-dir", stateDir}, args...)
-		if err := json.Unmarshal(commandOutput(t, args...), &document); err != nil {
-			t.Fatal(err)
-		}
-		found := map[string]any{}
-		for i, segment := range document.SemanticSegments {
-			found[fmt.Sprint(segment["startTime"], segment["endTime"], i)] = segment["superseded"]
-		}
-		return found
-	}
-	if got := ids(); len(got) != 5 {
-		t.Fatalf("export without replaced entries: %v", got)
-	}
-	marked := 0
-	all := ids("-include-deleted")
-	for _, value := range all {
-		if value == true {
-			marked++
-		}
-	}
-	if len(all) != 6 || marked != 1 {
-		t.Fatalf("export with replaced entries: %v", all)
-	}
+	return testRow(database, "SyntheticPhone", id, start, end, kind, blob)
+}
+
+func superseded(t *testing.T, stateDir string) map[string]bool {
+	t.Helper()
 	rows, err := readArchive(stateDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, row := range rows {
-		if row.Superseded != (row.SegmentID == "draft") {
-			t.Errorf("%s: superseded=%v", row.SegmentID, row.Superseded)
+	result := map[string]bool{}
+	for _, row := range currentView(rows) {
+		result[row.SegmentID] = row.Superseded
+	}
+	return result
+}
+
+func TestReplacedEntriesAreSuperseded(t *testing.T) {
+	const visit, movement, path = 1, 2, 3
+	for name, test := range map[string]struct {
+		old, now []segmentRow
+		want     map[string]bool
+	}{
+		"replaced by a longer one": {
+			[]segmentRow{entry(1, visit, "draft", 1000, 2000)}, []segmentRow{entry(1, visit, "final", 1000, 2500)},
+			map[string]bool{"draft": true, "final": false}},
+		"a drive became a part of a visit": {
+			[]segmentRow{entry(1, movement, "drive", 1000, 2000)}, []segmentRow{entry(1, visit, "stay", 500, 3000)},
+			map[string]bool{"drive": true, "stay": false}},
+		"replaced by several together": {
+			[]segmentRow{entry(1, visit, "draft", 1000, 2000)},
+			[]segmentRow{entry(1, visit, "a", 1000, 1300), entry(1, movement, "b", 1300, 1500)},
+			map[string]bool{"draft": true, "a": false, "b": false}},
+		"less than half is covered": {
+			[]segmentRow{entry(1, visit, "kept", 1000, 2000)}, []segmentRow{entry(1, visit, "next", 1501, 3000)},
+			map[string]bool{"kept": false, "next": false}},
+		"half is covered": {
+			[]segmentRow{entry(1, visit, "gone", 1000, 2000)}, []segmentRow{entry(1, visit, "next", 1500, 3000)},
+			map[string]bool{"gone": true, "next": false}},
+		"touching": {
+			[]segmentRow{entry(1, visit, "kept", 1000, 2000)}, []segmentRow{entry(1, visit, "next", 2000, 3000)},
+			map[string]bool{"kept": false, "next": false}},
+		"a path does not replace a visit": {
+			[]segmentRow{entry(1, visit, "kept", 1000, 2000)}, []segmentRow{entry(1, path, "path", 1000, 2000)},
+			map[string]bool{"kept": false, "path": false}},
+		"a sub-visit that Google still sends": {
+			[]segmentRow{entry(1, visit, "inner", 1200, 1400)},
+			[]segmentRow{entry(1, visit, "outer", 1000, 2000), entry(1, visit, "inner", 1200, 1400)},
+			map[string]bool{"inner": false, "outer": false}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			stateDir := t.TempDir()
+			for step, rows := range [][]segmentRow{test.old, test.now} {
+				if err := writeArchive(stateDir, []archiveObject{replacedObject(1, int64(100+step), rows...)}, time.Unix(int64(100+step), 0)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := superseded(t, stateDir); !maps.Equal(got, test.want) {
+				t.Fatalf("got %v, want %v", got, test.want)
+			}
+		})
+	}
+}
+
+func TestNewestSnapshotDecidesWhetherACopyWasReplaced(t *testing.T) {
+	// Both phones have "draft". One of them replaced it.
+	for _, test := range []struct {
+		replacing, restored int64 // times of the last snapshot of each phone
+		want                bool
+	}{{300, 200, true}, {200, 300, false}} {
+		stateDir := t.TempDir()
+		steps := [][]archiveObject{
+			{replacedObject(1, 100, entry(1, 1, "draft", 1000, 2000))},
+			{replacedObject(1, test.replacing, entry(1, 1, "final", 1000, 2500)),
+				replacedObject(2, test.restored, entry(2, 1, "draft", 1000, 2000))},
 		}
+		for step, objects := range steps {
+			if err := writeArchive(stateDir, objects, time.Unix(int64(100+step), 0)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := superseded(t, stateDir)["draft"]; got != test.want {
+			t.Errorf("replacing phone at %d, other at %d: superseded=%v", test.replacing, test.restored, got)
+		}
+	}
+}
+
+func TestExportMarksDeletedAndReplacedEntries(t *testing.T) {
+	stateDir := t.TempDir()
+	deleted := testRow(1, "SyntheticPhone", "deleted", 5000, 6000, 3, pathBlob(5000, 6000, intPtr(0), []uint64{0}, true))
+	for step, rows := range [][]segmentRow{{entry(1, 1, "draft", 1000, 2000), deleted}, {entry(1, 1, "final", 1000, 2500), deleted}} {
+		if err := writeArchive(stateDir, []archiveObject{replacedObject(1, int64(100+step), rows...)}, time.Unix(int64(100+step), 0)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	export := func(args ...string) (total, replaced, removed int) {
+		var document struct {
+			SemanticSegments []map[string]any `json:"semanticSegments"`
+		}
+		if err := json.Unmarshal(commandOutput(t, append([]string{"export", "-state-dir", stateDir}, args...)...), &document); err != nil {
+			t.Fatal(err)
+		}
+		for _, segment := range document.SemanticSegments {
+			if segment["superseded"] == true {
+				replaced++
+			}
+			if segment["deleted"] == true {
+				removed++
+			}
+		}
+		return len(document.SemanticSegments), replaced, removed
+	}
+	if total, replaced, removed := export(); total != 1 || replaced+removed != 0 {
+		t.Fatal(total, replaced, removed)
+	}
+	if total, replaced, removed := export("-include-deleted"); total != 3 || replaced != 1 || removed != 1 {
+		t.Fatal(total, replaced, removed)
+	}
+	var help bytes.Buffer
+	run([]string{"export", "-h"}, &help, &help)
+	if !strings.Contains(help.String(), `"deleted": true`) || !strings.Contains(help.String(), `"superseded": true`) {
+		t.Fatal(help.String())
 	}
 }
 

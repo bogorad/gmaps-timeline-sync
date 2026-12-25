@@ -32,9 +32,6 @@ func TestStateRuleTwoRunsAndSettlingWindow(t *testing.T) {
 	if first.State["1"].SentUntil != settledTwo.UTC().Format(time.RFC3339) {
 		t.Fatal("sent_until did not advance to the newest sent segment")
 	}
-	if first.State["1"].LastRun != "2026-12-25" {
-		t.Fatal("last_run is not the run date")
-	}
 	second, err := prepare(rows, first.State, start, now)
 	if err != nil {
 		t.Fatalf("second run failed: %v", err)
@@ -324,7 +321,7 @@ func TestMissingBlockIsWarningOnFirstRunAndErrorWhenKnown(t *testing.T) {
 	if err := collectElement(testElement(1, 2, "MainPhone-1", []segmentRow{blockRow("known-new", threshold.Add(2*time.Hour))}, nil, false), nil, &newResult); err != nil {
 		t.Fatalf("cannot collect new block 2: %v", err)
 	}
-	newState := stateFile{"1": {Model: "MainPhone-1", SentUntil: threshold.Format(time.RFC3339)}}
+	newState := stateFile{"1": {SentUntil: threshold.Format(time.RFC3339)}}
 	if _, err := checkMissingBlocks(newResult.Blocks, newResult.Snapshots, newState, start); err == nil || !strings.Contains(err.Error(), "missing newer block") {
 		t.Fatal("new hole in a known database was not an error")
 	}

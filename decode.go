@@ -129,6 +129,9 @@ func decodeSegment(row segmentRow) (decodedSegment, error) {
 			segment.Output[item.name] = value
 		}
 	}
+	if segment.Deleted {
+		segment.Output["deleted"] = true
+	}
 	if row.Superseded {
 		segment.Output["superseded"] = true
 	}

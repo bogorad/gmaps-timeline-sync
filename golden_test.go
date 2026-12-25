@@ -94,6 +94,7 @@ func withoutAdded(t *testing.T, document map[string]any) map[string]any {
 			delete(point, "time")
 		}
 		delete(segment, "hierarchyLevel")
+		delete(segment, "deleted")
 	}
 	return document
 }

@@ -84,3 +84,43 @@ func (ranges intervals) overlaps(start, end time.Time) bool {
 	count := ranges.starts.firstFrom(end)
 	return count > 0 && ranges.ends[count-1].After(start)
 }
+
+// union joins spans that overlap or touch; the result is sorted.
+func union(spans []span) []span {
+	slices.SortFunc(spans, func(a, b span) int { return a.start.Compare(b.start) })
+	joined := spans[:0]
+	for _, item := range spans {
+		last := len(joined) - 1
+		switch {
+		case last < 0 || item.start.After(joined[last].end):
+			joined = append(joined, item)
+		case item.end.After(joined[last].end):
+			joined[last].end = item.end
+		}
+	}
+	return joined
+}
+
+// replaces tells whether the joined spans cover at least half of start..end.
+// Touching is not enough. A time without length must be inside a span.
+func replaces(joined []span, start, end time.Time) bool {
+	first := sort.Search(len(joined), func(i int) bool { return joined[i].end.After(start) })
+	covered := time.Duration(0)
+	for _, item := range joined[first:] {
+		if start.Equal(end) {
+			return item.start.Before(start)
+		}
+		if !item.start.Before(end) {
+			break
+		}
+		from, to := item.start, item.end
+		if start.After(from) {
+			from = start
+		}
+		if end.Before(to) {
+			to = end
+		}
+		covered += to.Sub(from)
+	}
+	return covered > 0 && 2*covered >= end.Sub(start)
+}

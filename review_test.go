@@ -81,3 +81,11 @@ func TestNumbersThatJSONDoesNotHaveAreLeftOut(t *testing.T) {
 		}
 	}
 }
+
+func TestDurationInDaysNamesTheUnit(t *testing.T) {
+	var output bytes.Buffer
+	status := run([]string{"sync", "-stale-after", "7d"}, &output, &output)
+	if status != 1 || !bytes.Contains(output.Bytes(), []byte("the unit is hours, such as 168h")) {
+		t.Fatal(status, output.String())
+	}
+}
