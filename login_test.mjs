@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -164,3 +165,47 @@ test('test addresses must be on the loopback', () => {
   process.env.TEST_ADDRESS = 'http://127.0.0.1:1/x';
   assert.equal(login.testAddress('TEST_ADDRESS', 'kept'), 'http://127.0.0.1:1/x');
 });
+
+test('enrollment sends the other operation', async t => {
+  assert.deepEqual([...login.buildKDI('s', true)], [0x08, 3, 0x22, 0, 0x32, 1, 0x73]);
+  assert.equal(login.buildKDI('s')[1], 1);
+  const google = await fakeGoogle(t, goodAnswer);
+  const browser = new FakeBrowser(payload);
+  await login.main(['--port', '9222', '--stdout', '--enroll'], {
+    oauthEndpoint: google.endpoint, stdout: capture(), stderr: capture(),
+    openBrowser: async () => ({ cdp: browser, close: async () => {} }),
+  });
+  const target = decodeURIComponent(google.received[1].form.get('service').slice('weblogin:continue='.length));
+  const kdi = Buffer.from(new URL(target).searchParams.get('kdi'), 'base64url');
+  assert.deepEqual([...kdi.subarray(0, 4)], [0x08, 3, 0x22, 0]);
+});
+
+// A browser that never answers: the program ends while it waits.
+for (const end of ['SIGINT', 'SIGTERM', 'SIGHUP', 'throw']) {
+  test(`${end} closes the browser and deletes its profile`, { timeout: 20000 }, async t => {
+    const root = temporary(t);
+    const profiles = path.join(root, 'tmp');
+    fs.mkdirSync(profiles);
+    const pidFile = path.join(root, 'pid');
+    const browser = path.join(root, 'browser');
+    fs.writeFileSync(browser, `#!/bin/sh\necho $$ >${pidFile}.new\nmv ${pidFile}.new ${pidFile}\nexec sleep 60\n`, { mode: 0o700 });
+    const script = `import fs from 'node:fs';
+      const { openBrowser } = await import(${JSON.stringify(new URL('./gmaps-timeline-login', import.meta.url).href)});
+      openBrowser({ port: 0, startPath: ${JSON.stringify(browser)} });
+      if (${end === 'throw'}) setInterval(() => { if (fs.existsSync(${JSON.stringify(pidFile)})) throw new Error('defect'); }, 20);`;
+    const child = spawn(process.execPath, ['--input-type=module', '-e', script], { env: { ...process.env, TMPDIR: profiles }, stdio: 'ignore' });
+    const exited = new Promise(resolve => child.once('exit', resolve));
+    while (!fs.existsSync(pidFile)) await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(fs.readdirSync(profiles).length, 1);
+    if (end !== 'throw') child.kill(end);
+    await exited;
+    assert.deepEqual(fs.readdirSync(profiles), []);
+    const pid = Number(fs.readFileSync(pidFile, 'utf8'));
+    // The process can stay a moment until its parent reaps it.
+    const running = () => {
+      try { return !/^\d+ \(.*\) Z/.test(fs.readFileSync(`/proc/${pid}/stat`, 'utf8')); } catch { return false; }
+    };
+    for (let i = 0; i < 100 && running(); i++) await new Promise(resolve => setTimeout(resolve, 20));
+    assert.ok(!running(), 'the browser still runs');
+  });
+}

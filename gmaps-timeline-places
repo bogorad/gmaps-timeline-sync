@@ -23,7 +23,7 @@ function sleep(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
 
 export function parseArgs(argv) {
   const names = { '--cache': 'cache', '--consent-file': 'consentFile', '--delay': 'delay', '--port': 'port', '--start-browser': 'startBrowser' };
-  const options = { delay: 2500, settle: 3000, timeout: 45000 };
+  const options = { delay: 2500, retryWait: 3000, pageWait: 30000, poll: 500, timeout: 45000 };
   for (let i = 0; i < argv.length; i += 2) {
     if (!names[argv[i]] || i + 1 >= argv.length) fail(USAGE);
     options[names[argv[i]]] = argv[i + 1];
@@ -92,6 +92,7 @@ const READ_PAGE = `(() => {
 
 // classify returns { record } for a final answer, { temporary } for a failure
 // that a later run can overcome, or { stop } when no more requests must be made.
+// Only a page that is surely the answer gives a record: a record stays for ever.
 export function classify(featureId, page, status) {
   const nameless = { name: null, ftidMatch: false, address: null, category: null };
   const inUrl = page.url.match(/maps\/place\/([^/@]+)/)?.[1];
@@ -107,9 +108,15 @@ export function classify(featureId, page, status) {
   if (inUrl) {
     try { name = decodeURIComponent(inUrl.replaceAll('+', ' ')).replace(/,\s*$/, '').split(',')[0]; } catch { name = null; }
   }
+  name = name || page.h1 || null;
+  if (!name) {
+    if (!page.text.trim()) return { temporary: 'blank page' };
+    // "?cid=" still in the address: the page did not get to a place.
+    if (/[?&]cid=/.test(page.url) && !/can.t find|could not find|not found|does not exist/.test(text)) return { temporary: 'the place page did not load' };
+  }
   return {
     record: {
-      name: name || page.h1 || null,
+      name,
       ftidMatch: page.url.toLowerCase().includes(featureId.toLowerCase()),
       address: page.address ? page.address.replace(/^Address:\s*/i, '') : null,
       category: page.category || null,
@@ -117,18 +124,21 @@ export function classify(featureId, page, status) {
   };
 }
 
-function loader(cdp) {
-  const state = { loaded: false, status: 0, frame: '' };
+// loader opens a page and records the HTTP status of its document. The id of
+// the frame is read before the first navigation: the answer can arrive before
+// the navigation command returns.
+async function loader(cdp) {
+  const frame = (await cdp.send('Page.getFrameTree')).frameTree.frame.id;
+  const state = { loaded: false, status: 0 };
   cdp.on('Page.loadEventFired', () => { state.loaded = true; });
   cdp.on('Network.responseReceived', event => {
-    if (event.type === 'Document' && event.frameId === state.frame) state.status = event.response.status;
+    if (event.type === 'Document' && event.frameId === frame) state.status = event.response.status;
   });
   return async (url, timeout) => {
     state.loaded = false;
     state.status = 0;
     const navigated = await cdp.send('Page.navigate', { url });
     if (navigated.errorText) return { error: navigated.errorText };
-    state.frame = navigated.frameId;
     const deadline = Date.now() + timeout;
     while (!state.loaded && Date.now() < deadline) await sleep(100);
     return state.loaded ? { status: () => state.status } : { error: 'timeout' };
@@ -140,14 +150,21 @@ async function resolveOne(cdp, load, featureId, options) {
   try {
     const result = await load(`${MAPS}/maps?cid=${cid}&hl=en&gl=US`, options.timeout);
     if (result.error) return { temporary: result.error };
+    // The page changes its address and fills the name after the load.
+    const deadline = Date.now() + options.pageWait;
     let page;
-    // The page changes its address after the load, when the place is known.
-    for (let attempt = 0; attempt < 2; attempt++) {
-      await sleep(options.settle);
+    do {
+      await sleep(options.poll);
       page = (await cdp.send('Runtime.evaluate', { expression: READ_PAGE, returnByValue: true })).result?.value;
-      if (page?.url.includes('/maps/place/')) break;
+      if (result.status() >= 400 || page?.h1 || page?.url.includes('/maps/place/') || page?.url.includes('/sorry/')) break;
+    } while (Date.now() < deadline);
+    if (!page) return { temporary: 'cannot read the page' };
+    // The address can change before the panel is there.
+    if (page.url.includes('/maps/place/') && !page.address) {
+      await sleep(options.poll);
+      page = (await cdp.send('Runtime.evaluate', { expression: READ_PAGE, returnByValue: true })).result?.value || page;
     }
-    return page ? classify(featureId, page, result.status()) : { temporary: 'cannot read the page' };
+    return classify(featureId, page, result.status());
   } catch (error) {
     if (cdp.closed) throw error;
     return { temporary: 'browser error' };
@@ -175,16 +192,13 @@ export async function resolve(features, options, dependencies = {}) {
   const session = await (dependencies.openBrowser || openBrowser)({
     port: options.port, startPath: options.startBrowser, args: ['--headless=new', '--disable-gpu', '--lang=en-US'],
   });
-  const interrupted = () => { Promise.resolve(session.close()).finally(() => process.exit(1)); };
-  process.once('SIGINT', interrupted);
-  process.once('SIGTERM', interrupted);
   try {
     const { cdp } = session;
     await cdp.send('Page.enable');
     await cdp.send('Runtime.enable');
     await cdp.send('Network.enable');
     for (const cookie of readCookies(options.consentFile)) await cdp.send('Network.setCookie', cookie).catch(() => {});
-    const load = loader(cdp);
+    const load = await loader(cdp);
     const started = Date.now();
     let failures = 0, inARow = 0;
     for (let index = 0; index < features.length; index++) {
@@ -192,7 +206,7 @@ export async function resolve(features, options, dependencies = {}) {
       for (let attempt = 0; attempt < 2; attempt++) {
         outcome = await resolveOne(cdp, load, features[index], options);
         if (!outcome.temporary) break;
-        if (attempt === 0) await sleep(options.settle);
+        if (attempt === 0) await sleep(options.retryWait);
       }
       if (outcome.stop) {
         // A consent page means that the cookie is old. Get a new one next time.
@@ -217,8 +231,6 @@ export async function resolve(features, options, dependencies = {}) {
     }
     if (failures) fail(`${failures} places are not resolved; a later run tries them again`);
   } finally {
-    process.off('SIGINT', interrupted);
-    process.off('SIGTERM', interrupted);
     await session.close();
   }
 }
