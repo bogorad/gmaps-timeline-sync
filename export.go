@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 func runExport(args []string, stdout, stderr io.Writer) int {
@@ -115,7 +116,7 @@ func parseLocation(address string) map[string]string {
 		} else if match := postalTrail.FindStringSubmatch(candidate); match != nil {
 			result["postalCode"] = match[2]
 			head := strings.TrimSpace(match[1])
-			if len(head) <= 3 && len(parts) >= 3 {
+			if utf8.RuneCountInString(head) <= 3 && len(parts) >= 3 {
 				result["adminArea"] = head
 				result["town"] = parts[len(parts)-3]
 			} else if head != "" {
@@ -254,7 +255,10 @@ func buildFull(segments []map[string]any, cache map[string]map[string]any) map[s
 					placeStats[name] = aggregate
 					placeOrder = append(placeOrder, name)
 				}
-				aggregate.town = town
+				aggregate.town = nil
+				if town != "" {
+					aggregate.town = town
+				}
 				aggregate.hours += hours
 				aggregate.visits++
 			}
@@ -346,7 +350,7 @@ func buildFull(segments []map[string]any, cache map[string]map[string]any) map[s
 type placeAggregate struct {
 	hours  float64
 	visits int
-	town   string
+	town   any // nil without a town, as in Python
 }
 
 func startTimes(segments []map[string]any) []time.Time {

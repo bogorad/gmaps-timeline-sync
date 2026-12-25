@@ -348,7 +348,8 @@ func requestPlace(client *http.Client, placeID, key string) (map[string]any, str
 		return nil, "", fmt.Errorf("the API key is refused (HTTP %d)", status)
 	case status == http.StatusNotFound || (status == http.StatusBadRequest && namesPlaceID(text)):
 		return final, "", nil
-	case status >= 500:
+	case status >= 500 || status == http.StatusBadRequest:
+		// An unclear HTTP 400 counts for this place only.
 		return nil, fmt.Sprintf("HTTP %d", status), nil
 	default:
 		return nil, "", fmt.Errorf("unexpected HTTP status %d", status)

@@ -63,6 +63,7 @@ func download(ctx context.Context, token string, key []byte, started time.Time) 
 		if len(body) > maxAnswerSize {
 			return result, fmt.Errorf("download response is larger than 64 MiB")
 		}
+		result.Raw = append(result.Raw, body)
 		if response.StatusCode != http.StatusOK {
 			return result, fmt.Errorf("download failed with HTTP status %d", response.StatusCode)
 		}

@@ -44,6 +44,8 @@ type syncResult struct {
 	Snapshots []snapshot
 	Blocks    map[uint64]map[int64]bool
 	Archive   []archiveObject
+	// Raw is the body of each answer as received.
+	Raw [][]byte
 	// Envelope is the answers without their elements.
 	Envelope []byte
 	Pages    int

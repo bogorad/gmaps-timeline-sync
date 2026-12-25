@@ -63,7 +63,7 @@ func runReport(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	fmt.Fprintf(stdout, "TRAVEL-MODE ANALYSIS   %s → %s\n", minDate, maxDate)
-	fmt.Fprintf(stdout, "%d moves · %s km · %.0f h in motion\n\n", len(moves), commas(totalKM), totalHours)
+	fmt.Fprintf(stdout, "%d moves · %s km · %s h in motion\n\n", len(moves), commas(totalKM), commas(totalHours))
 	modes, modeStats := aggregateMoves(moves)
 	sort.SliceStable(modes, func(i, j int) bool { return modeStats[modes[i]].KM > modeStats[modes[j]].KM })
 	fmt.Fprintf(stdout, "%-22s %6s %9s %6s %7s %9s\n", "mode", "moves", "km", "% km", "time", "med km/h")

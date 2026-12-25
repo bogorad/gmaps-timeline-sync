@@ -258,9 +258,7 @@ func decodeVisit(message wireMessage) map[string]any {
 	if !ok {
 		return result
 	}
-	if probability, ok := fixed32Field(candidateData, 2); ok {
-		result["probability"] = roundFloat(float32FromBits(probability), 4)
-	}
+	setProbability(result, candidateData, 2)
 	if confirmed, ok := uintField(candidateData, 6); ok && confirmed != 0 {
 		result["isConfirmed"] = true
 	}
@@ -281,9 +279,7 @@ func decodeVisit(message wireMessage) map[string]any {
 	if placeType, ok := uintField(top, 1000); ok && placeType != 0 {
 		topResult["placeTypeCode"] = placeType
 	}
-	if probability, ok := fixed32Field(top, 3); ok {
-		topResult["probability"] = roundFloat(float32FromBits(probability), 4)
-	}
+	setProbability(topResult, top, 3)
 	if feature, ok, _ := nestedField(top, 1); ok {
 		fingerprint, fingerprintOK := fixed64Field(feature, 1)
 		cell, cellOK := fixed64Field(feature, 2)
@@ -341,9 +337,7 @@ func decodeActivity(message wireMessage) map[string]any {
 		if kind, ok := uintField(top, 1); ok {
 			candidate["typeCode"] = kind
 			candidate["type"] = activityType(kind)
-			if probability, ok := fixed32Field(top, 2); ok {
-				candidate["probability"] = roundFloat(float32FromBits(probability), 4)
-			}
+			setProbability(candidate, top, 2)
 		}
 		if len(candidate) > 0 {
 			result["topCandidate"] = candidate
@@ -432,6 +426,15 @@ func packedVarints(message wireMessage, number int) []uint64 {
 		}
 	}
 	return result
+}
+
+// setProbability leaves out a value that is not a number: JSON has none.
+func setProbability(target map[string]any, message wireMessage, number int) {
+	bits, ok := fixed32Field(message, number)
+	value := float64(float32FromBits(bits))
+	if ok && !math.IsNaN(value) && !math.IsInf(value, 0) {
+		target["probability"] = round(value, 4)
+	}
 }
 
 func pointString(message wireMessage) (string, bool) {

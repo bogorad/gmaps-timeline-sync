@@ -12,6 +12,9 @@ import (
 	"time"
 )
 
+// maxSettle: an entry that is older than this always goes out.
+const maxSettle = 14 * 24 * time.Hour
+
 type databaseState struct {
 	Model     string `json:"model"`
 	SentUntil string `json:"sent_until"`
@@ -187,7 +190,7 @@ func prepareSegments(rows, archived []segmentRow, state stateFile, start, now ti
 		mainSpans[i] = span{segment.Start, segment.End}
 	}
 	mainTimes := newIntervals(mainSpans)
-	holdCutoff := now.Add(-14 * 24 * time.Hour)
+	holdCutoff := now.Add(-maxSettle)
 	byDatabase := map[uint64][]int{}
 	sentByDatabase := map[uint64]time.Time{}
 	for index, segment := range decoded {
@@ -208,7 +211,7 @@ func prepareSegments(rows, archived []segmentRow, state stateFile, start, now ti
 		sentByDatabase[databaseID] = sent
 	}
 	settledByDatabase := map[uint64]time.Time{}
-	minimumSettled := now.Add(-14 * 24 * time.Hour)
+	minimumSettled := now.Add(-maxSettle)
 	for databaseID, newest := range newestByDatabase {
 		settled := now.Add(-settle)
 		fromBackup := newest.Add(-settle)

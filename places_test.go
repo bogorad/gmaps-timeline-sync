@@ -150,7 +150,7 @@ func TestPlacesStopsAndKeepsEarlierAnswers(t *testing.T) {
 		"CAPTCHA":    {placeAnswer{403, "please solve this CAPTCHA"}, "CAPTCHA"},
 		"wrong key":  {placeAnswer{400, `{"error":{"status":"INVALID_ARGUMENT","message":"API key not valid"}}`}, "API key is refused"},
 		"forbidden":  {placeAnswer{403, "PERMISSION_DENIED"}, "API key is refused"},
-		"other 400":  {placeAnswer{400, `{"error":{"status":"INVALID_ARGUMENT","message":"bad field mask"}}`}, "unexpected HTTP status 400"},
+		"other 418":  {placeAnswer{418, "teapot"}, "unexpected HTTP status 418"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			stateDir := archiveState(t, placeVisit(1, 0), placeVisit(2, 1), placeVisit(3, 2))
@@ -162,6 +162,17 @@ func TestPlacesStopsAndKeepsEarlierAnswers(t *testing.T) {
 				t.Fatal("wrong cache or number of requests after a stop")
 			}
 		})
+	}
+}
+
+func TestPlacesUnclear400IsTemporary(t *testing.T) {
+	stateDir := archiveState(t, placeVisit(1, 0), placeVisit(2, 1))
+	asked := placesServer(t, placeAnswer{400, `{"error":{"status":"INVALID_ARGUMENT","message":"something"}}`}, placeAnswer{200, `{}`})
+	if status, logs := apiPlaces(t, stateDir); status != 1 || !strings.Contains(logs, "temporary failure: HTTP 400") {
+		t.Fatal(status, logs)
+	}
+	if cache := cacheOf(t, stateDir); len(*asked) != 2 || len(cache) != 1 || cache[feature(2)] == nil {
+		t.Fatal("the search did not go on with the next place", cache)
 	}
 }
 
